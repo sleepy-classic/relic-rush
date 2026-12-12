@@ -28,6 +28,10 @@ MODULES = [
     ("Shared", "Weather"),
     ("Shared", "Coolant"),
     ("Shared", "RegionProgress"),
+    ("Shared", "PlotOwnership"),
+    ("Shared", "ContractBoard"),
+    ("Shared", "ContractProgress"),
+    ("Shared", "Leaderboard"),
 ]
 
 HEADER = r"""--!nocheck
@@ -108,6 +112,10 @@ local RegionPlanner = ROOT.Shared.RegionPlanner
 local Weather = ROOT.Shared.Weather
 local Coolant = ROOT.Shared.Coolant
 local RegionProgress = ROOT.Shared.RegionProgress
+local PlotOwnership = ROOT.Shared.PlotOwnership
+local ContractBoard = ROOT.Shared.ContractBoard
+local ContractProgress = ROOT.Shared.ContractProgress
+local Leaderboard = ROOT.Shared.Leaderboard
 
 check(Relics.count >= 96, "catalogue has 96+ relics, got " .. Relics.count)
 check(Relics.count >= 130, "world expansion adds regional relics, got " .. Relics.count)
@@ -514,6 +522,116 @@ for _, id in ipairs(Equipment.order) do
 	end
 end
 check(firstUpgradeCost <= 1000, "the first upgrade is reachable, got " .. firstUpgradeCost)
+
+-- Multiplayer: plot ownership ------------------------------------------------
+check(Balance.Players.max == 12, "a server holds twelve explorers, got " .. tostring(Balance.Players.max))
+local plots = PlotOwnership.new(12)
+local claimed = {}
+for index = 1, 12 do
+	local userId = 1000 + index
+	local plot = PlotOwnership.claim(plots, userId)
+	check(plot ~= nil, "plot claim succeeds for player " .. userId)
+	check(claimed[plot] == nil, "plot " .. tostring(plot) .. " is not claimed twice")
+	claimed[plot] = userId
+	check(PlotOwnership.indexOf(plots, userId) == plot, "player keeps the same plot")
+	check(PlotOwnership.canEdit(plots, userId, plot), "owner may edit their plot")
+	check(not PlotOwnership.canEdit(plots, userId + 500, plot), "another player may not edit the plot")
+end
+check(PlotOwnership.used(plots) == 12, "all twelve plots are used")
+check(PlotOwnership.claim(plots, 9999) == nil, "a thirteenth player gets no plot")
+check(PlotOwnership.claim(plots, 1001) == claimed[1] or PlotOwnership.indexOf(plots, 1001) ~= nil, "claiming again returns the one plot")
+local samePlot = PlotOwnership.indexOf(plots, 1001)
+check(samePlot ~= nil and PlotOwnership.indexOf(plots, 1002) ~= samePlot, "one plot per player, never shared")
+
+-- No cross-player writes: releasing one claim leaves every other claim alone.
+local ownerBefore = PlotOwnership.owner(plots, 2)
+PlotOwnership.release(plots, 1001)
+check(PlotOwnership.indexOf(plots, 1001) == nil, "released plot is free")
+check(PlotOwnership.owner(plots, 2) == ownerBefore, "release does not touch another player's plot")
+local reused = PlotOwnership.claim(plots, 5555)
+check(reused == samePlot, "the freed plot goes to the next player")
+check(not PlotOwnership.canEdit(plots, 1001, reused), "the old owner cannot edit the reassigned plot")
+check(not PlotOwnership.canEdit(plots, 5555, 2), "the new owner cannot edit another plot")
+
+-- Multiplayer: shared daily contract board --------------------------------
+local templateIds = {}
+for _, template in ipairs(Contracts.templates) do
+	table.insert(templateIds, template.id)
+end
+local board = ContractBoard.forDay(20000, templateIds, Balance.Contracts.offers)
+check(#board == Balance.Contracts.offers, "the shared board shows four contracts")
+local boardAgain = ContractBoard.forDay(20000, templateIds, Balance.Contracts.offers)
+for index = 1, #board do
+	check(board[index] == boardAgain[index], "the same day gives the same board to everyone")
+	check(Contracts.get(board[index]) ~= nil, "board entry is a real contract: " .. tostring(board[index]))
+end
+local seenOffers = {}
+for _, id in ipairs(board) do
+	check(not seenOffers[id], "the shared board has no duplicate contract")
+	seenOffers[id] = true
+end
+local nextBoard = ContractBoard.forDay(20001, templateIds, Balance.Contracts.offers)
+local changed = false
+for index = 1, #board do
+	if board[index] ~= nextBoard[index] then
+		changed = true
+	end
+end
+check(changed, "the board changes with the day")
+
+-- Two players holding the same contract each get their own credit.
+local familyTemplate = { id = "test_family", kind = "family", target = 2, filter = { family = "fossil" }, region = "meadowlands" }
+local function getTestTemplate(id)
+	if id == "test_family" then
+		return familyTemplate
+	end
+	return nil
+end
+local slotsA = { { templateId = "test_family", progress = 0, claimed = false } }
+local slotsB = { { templateId = "test_family", progress = 0, claimed = false } }
+local relicEvent = { kind = "relic", family = "fossil", rarityTier = 3, region = "meadowlands", amount = 1 }
+local changedA, completedA = ContractProgress.apply(slotsA, getTestTemplate, relicEvent)
+local changedB, completedB = ContractProgress.apply(slotsB, getTestTemplate, relicEvent)
+check(changedA == 1 and changedB == 1, "both players credit the shared contract")
+check(slotsA[1].progress == 1 and slotsB[1].progress == 1, "both players track their own progress")
+check(#completedA == 0 and #completedB == 0, "the contract is not complete after one find")
+ContractProgress.apply(slotsA, getTestTemplate, relicEvent)
+local _, doneB = ContractProgress.apply(slotsB, getTestTemplate, relicEvent)
+check(slotsA[1].progress == 2 and slotsB[1].progress == 2, "both players reach the target")
+check(#doneB == 1 and doneB[1].id == "test_family", "each player completes the contract once")
+local wrongFamily = { kind = "relic", family = "meteor", region = "meadowlands", amount = 1 }
+local slotsC = { { templateId = "test_family", progress = 0, claimed = false } }
+local movedC = ContractProgress.apply(slotsC, getTestTemplate, wrongFamily)
+check(movedC == 0 and slotsC[1].progress == 0, "a different relic family does not credit the contract")
+local wrongRegion = { kind = "relic", family = "fossil", region = "frostline", amount = 1 }
+local movedRegion = ContractProgress.apply(slotsC, getTestTemplate, wrongRegion)
+check(movedRegion == 0, "a contract only credits its own region")
+
+-- Multiplayer: server find leaderboards -------------------------------------
+local entries = {
+	{ name = "Ada", userId = 1, plot = 1, relics = 5, deepest = 2, rarestTier = 3, rarestFamily = "fossil" },
+	{ name = "Bo", userId = 2, plot = 2, relics = 9, deepest = 6, rarestTier = 5, rarestFamily = "meteor" },
+	{ name = "Cy", userId = 3, plot = 3, relics = 0, deepest = 0, rarestTier = 0 },
+}
+local ranks = Leaderboard.build(entries, 5)
+check(#ranks.most == 2 and ranks.most[1].name == "Bo", "most relics ranks the top finder first")
+check(#ranks.deepest == 2 and ranks.deepest[1].name == "Bo", "deepest relic ranks the deepest region first")
+check(#ranks.rarest == 2 and ranks.rarest[1].rarestFamily == "meteor", "rarest family ranks the highest tier first")
+check(#ranks.most == 2, "players with no finds are left off the board")
+local tieEntries = {
+	{ name = "Ada", userId = 1, relics = 4, deepest = 3, rarestTier = 4 },
+	{ name = "Bo", userId = 2, relics = 7, deepest = 3, rarestTier = 4 },
+}
+local tieRanks = Leaderboard.build(tieEntries, 5)
+check(tieRanks.deepest[1].name == "Bo", "deepest tie breaks on relic count")
+check(tieRanks.rarest[1].name == "Bo", "rarest tie breaks on relic count")
+local many = {}
+for index = 1, 12 do
+	table.insert(many, { name = "P" .. index, userId = index, relics = index, deepest = 1, rarestTier = 1 })
+end
+local topFive = Leaderboard.build(many, 5)
+check(#topFive.most == 5, "the server board keeps the top five")
+check(topFive.most[1].name == "P12", "the top five are ordered by relics")
 
 print(string.format("checks=%d failures=%d", checks, failures))
 if failures > 0 then

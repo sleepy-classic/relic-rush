@@ -283,6 +283,17 @@ local function finish(player)
 	data.stats.bestQuality = math.max(data.stats.bestQuality or 0, record.quality)
 	local tier = Rarities.defs[record.rarity] and Rarities.defs[record.rarity].tier or 1
 	data.stats.bestTier = math.max(data.stats.bestTier or 0, tier)
+	-- Server leaderboard inputs: how deep the find was and the rarest family.
+	local regionDef = Regions.get(data.region)
+	local depth = (regionDef and regionDef.depth) or 1
+	if depth > (data.stats.deepestDepth or 0) then
+		data.stats.deepestDepth = depth
+		data.stats.deepestRegion = data.region
+	end
+	if tier > (data.stats.rarestTier or 0) then
+		data.stats.rarestTier = tier
+		data.stats.rarestFamily = def.family
+	end
 	PlayerData.MarkDirty(player)
 
 	WorldState.Deplete(site, Balance.Sites.respawnSeconds)

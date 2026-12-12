@@ -978,7 +978,7 @@ local function renderContracts(state)
 		end
 	end
 
-	section(body, "Offers", "Four offers rotate in as slots free up.")
+	section(body, "Shared board", "The same four contracts are on offer to everyone in this server today. Two explorers can take the same one and both get credit.")
 	for _, offerId in ipairs(state.contracts.offers or {}) do
 		local template = Contracts.get(offerId)
 		if template then
@@ -1035,7 +1035,94 @@ local function renderProfile(state)
 	statPair(grid, "Best rarity", bestRarity and bestRarity.name or "Standard", 150, 112, 120)
 	statPair(grid, "Time played", Util.formatDuration(stats.playSeconds or 0), 286, 112, 120)
 
-	section(body, "Records", "Collection milestones and global leaderboards arrive with later milestones.")
+	local server = state.server or { count = 1, max = 12 }
+	section(body, "In this server", string.format("%d of %d explorers. Each plot belongs to one player only.", server.count or 1, server.max or 12))
+	for _, entry in ipairs(state.players or {}) do
+		local row = card(body, entry.isYou and 42 or 34)
+		UIBuild.text({
+			Parent = row,
+			Text = string.upper(entry.name or "Explorer"),
+			Font = Theme.Font.Display,
+			TextSize = 11,
+			TextColor3 = entry.isYou and Theme.Color.Amber or Theme.Color.Text,
+			Position = UDim2.fromOffset(12, 8),
+			Size = UDim2.new(1, -170, 0, 18),
+			TextTruncate = Enum.TextTruncate.AtEnd,
+		})
+		UIBuild.text({
+			Parent = row,
+			Text = string.format("%d RELICS", entry.relics or 0),
+			TextSize = 9,
+			TextColor3 = Theme.Color.TextMuted,
+			Position = UDim2.new(1, -142, 0, 10),
+			Size = UDim2.fromOffset(64, 14),
+			TextXAlignment = Enum.TextXAlignment.Right,
+		})
+		if entry.plot and entry.plot > 0 then
+			UIBuild.chip(row, string.format("PLOT %d", entry.plot), entry.isYou and Theme.Color.AmberDim or Theme.Color.TealDim, {
+				size = UDim2.fromOffset(66, 22),
+				position = UDim2.new(1, -72, 0, 7),
+			})
+		end
+	end
+
+	local leaderboard = state.leaderboard or { deepest = {}, most = {}, rarest = {} }
+	local function leaderSection(title, subtitle, rows, lineFor)
+		section(body, title, subtitle)
+		if #rows == 0 then
+			UIBuild.text({
+				Parent = body,
+				Text = "No find recorded yet this server. Dig something and take the top spot.",
+				TextSize = 10,
+				TextColor3 = Theme.Color.TextDim,
+				Size = UDim2.new(1, 0, 0, 18),
+			})
+		end
+		for index, entry in ipairs(rows) do
+			local row = card(body, 38)
+			UIBuild.text({
+				Parent = row,
+				Text = string.format("%d", index),
+				Font = Theme.Font.Display,
+				TextSize = 13,
+				TextColor3 = index == 1 and Theme.Color.Amber or Theme.Color.TextDim,
+				Position = UDim2.fromOffset(12, 8),
+				Size = UDim2.fromOffset(22, 20),
+			})
+			UIBuild.text({
+				Parent = row,
+				Text = string.upper(entry.name or "Explorer"),
+				TextSize = 11,
+				TextColor3 = Theme.Color.Text,
+				Position = UDim2.fromOffset(38, 9),
+				Size = UDim2.new(1, -190, 0, 18),
+				TextTruncate = Enum.TextTruncate.AtEnd,
+			})
+			UIBuild.text({
+				Parent = row,
+				Text = lineFor(entry),
+				TextSize = 10,
+				TextColor3 = Theme.Color.Teal,
+				TextXAlignment = Enum.TextXAlignment.Right,
+				Position = UDim2.new(1, -160, 0, 9),
+				Size = UDim2.fromOffset(148, 18),
+				TextTruncate = Enum.TextTruncate.AtEnd,
+			})
+		end
+	end
+	leaderSection("Deepest relic", "Server only. The deepest region any explorer has recovered from.", leaderboard.deepest or {}, function(entry)
+		local region = Regions.get(entry.deepestRegion)
+		return string.format("DEPTH %d · %s", entry.deepest or 0, region and region.name or "UNKNOWN")
+	end)
+	leaderSection("Most relics", "Server only. Total relics recovered by each explorer.", leaderboard.most or {}, function(entry)
+		return string.format("%d RELICS", entry.relics or 0)
+	end)
+	leaderSection("Rarest family", "Server only. The highest-tier find and the family it belongs to.", leaderboard.rarest or {}, function(entry)
+		local family = entry.rarestFamily and Families.get(entry.rarestFamily)
+		local rarity = Rarities.byTier[entry.rarestTier or 0]
+		return string.format("%s · %s", family and family.short or "?", rarity and rarity.name or "?")
+	end)
+
 	local found = 0
 	for _ in pairs(state.discovered or {}) do
 		found = found + 1

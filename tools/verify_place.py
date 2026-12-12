@@ -247,6 +247,14 @@ def main():
     if empties:
         failures.append("scripts with empty Source: %s" % ", ".join(sorted(empties)))
 
+    # Presence and safety: this game has no free-text player input. Reject a
+    # TextBox in the place, or a script that creates one at runtime.
+    for path, info in tree.items():
+        if info["class"] == "TextBox":
+            failures.append("free-text TextBox in place: " + path)
+        if re.search(r'Instance\.new\(["\']TextBox["\']\)', info["source"]):
+            failures.append("script creates a free-text TextBox: " + path)
+
     for required in REQUIRED_PATHS:
         if required not in tree:
             failures.append("missing instance path: " + required)

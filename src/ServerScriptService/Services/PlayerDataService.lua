@@ -17,6 +17,7 @@ local Signal = require(ReplicatedStorage.Shared.Signal)
 local Net = require(ReplicatedStorage.Shared.Net)
 local WorldState = require(script.Parent.Parent.World.WorldState)
 local OutpostLayout = require(script.Parent.Parent.World.OutpostLayout)
+local PlotService = require(script.Parent.PlotService)
 
 local PlayerData = {}
 PlayerData.Ready = Signal.new()
@@ -28,7 +29,13 @@ local LOCK_TIMEOUT = Balance.Save.lockTimeout
 local JOB_ID = (game.JobId ~= "" and game.JobId) or ("studio_" .. tostring(os.time()))
 local sessions = {}
 local shuttingDown = false
+local leaderboardProvider = nil
 local store = DataStoreService:GetDataStore(STORE_NAME)
+
+-- Main registers the server-scoped ranking builder before any session starts.
+function PlayerData.SetLeaderboardProvider(provider)
+	leaderboardProvider = provider
+end
 
 local function now()
 	return os.time()
@@ -328,6 +335,43 @@ function PlayerData.BuildState(player)
 	if session.joinClock then
 		playSeconds = playSeconds + math.max(0, math.floor(os.clock() - session.joinClock))
 	end
+
+	-- Presence: who is in this server and which plot is theirs. The client
+	-- only ever reads this; plot claims stay on the server.
+	local roster = {}
+	local entries = {}
+	for _, other in ipairs(Players:GetPlayers()) do
+		local otherSession = sessions[other.UserId]
+		local otherData = otherSession and otherSession.data
+		local plot = PlotService.IndexFor(other.UserId) or 0
+		local relics = otherData and otherData.stats.extractions or 0
+		table.insert(roster, {
+			userId = other.UserId,
+			name = other.DisplayName,
+			plot = plot,
+			relics = relics,
+			isYou = other == player,
+		})
+		if otherData then
+			table.insert(entries, {
+				userId = other.UserId,
+				name = other.DisplayName,
+				plot = plot,
+				relics = relics,
+				deepest = otherData.stats.deepestDepth or 0,
+				deepestRegion = otherData.stats.deepestRegion,
+				rarestTier = otherData.stats.rarestTier or 0,
+				rarestFamily = otherData.stats.rarestFamily,
+			})
+		end
+	end
+	table.sort(roster, function(a, b)
+		if a.plot ~= b.plot then
+			return a.plot < b.plot
+		end
+		return a.name < b.name
+	end)
+
 	return {
 		userId = player.UserId,
 		displayName = player.DisplayName,
@@ -369,6 +413,9 @@ function PlayerData.BuildState(player)
 			shortcutNeeds = (Regions.get(data.region) and Regions.get(data.region).shortcut and Regions.get(data.region).shortcut.discoveriesNeeded) or nil,
 		},
 		sites = WorldState.ClientSites(data, stats),
+		players = roster,
+		server = { count = #roster, max = Balance.Players.max },
+		leaderboard = leaderboardProvider and leaderboardProvider(entries) or { deepest = {}, most = {}, rarest = {} },
 		serverTime = now(),
 	}
 end
@@ -379,6 +426,15 @@ function PlayerData.PushState(player)
 		Net.Push:FireClient(player, "state", state)
 	end
 	return state
+end
+
+-- A join or leave changes the roster for everyone, so refresh every session.
+function PlayerData.Broadcast()
+	for _, other in ipairs(Players:GetPlayers()) do
+		if sessions[other.UserId] then
+			PlayerData.PushState(other)
+		end
+	end
 end
 
 function PlayerData.Touch(player)
@@ -450,6 +506,14 @@ local function startSession(player)
 	if sessions[player.UserId] then
 		return
 	end
+	-- The server is capped at twelve explorers; the thirteenth waits for a slot.
+	if #Players:GetPlayers() > Balance.Players.max then
+		player:Kick("This outpost is full (12 explorers). Rejoin in a moment.")
+		return
+	end
+	if not player.Parent then
+		return
+	end
 	local session = {
 		player = player,
 		data = newProfile(),
@@ -478,7 +542,7 @@ local function startSession(player)
 	end
 
 	PlayerData.Ready:Fire(player)
-	PlayerData.PushState(player)
+	PlayerData.Broadcast()
 
 	task.defer(function()
 		if player.Parent then
@@ -532,6 +596,7 @@ function PlayerData.Start()
 				saveSession(player, true)
 			end
 			sessions[player.UserId] = nil
+			PlayerData.Broadcast()
 		end
 	end)
 

@@ -303,7 +303,12 @@ function HUD.update(state)
 	end
 	local region = Regions.get(state.region)
 	widgets.region.Text = string.upper(region and region.name or "UNKNOWN")
-	local bits = { string.upper(region and region.name or ""), string.format("%d SITES", #(state.sites or {})) }
+	local server = state.server or {}
+	local bits = {
+		string.upper(region and region.name or ""),
+		string.format("%d SITES", #(state.sites or {})),
+		string.format("%d/%d PLAYERS", server.count or 1, server.max or 12),
+	}
 	local weather = state.weather
 	if weather then
 		if weather.active then

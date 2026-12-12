@@ -17,6 +17,7 @@ local Equipment = require(Services.EquipmentService)
 local Research = require(Services.ResearchService)
 local Contracts = require(Services.ContractService)
 local Outpost = require(Services.OutpostService)
+local PlotService = require(Services.PlotService)
 local Region = require(Services.RegionService)
 local Tutorial = require(Services.TutorialService)
 local Purchase = require(Services.PurchaseService)
@@ -182,7 +183,12 @@ RegionBuilder.BuildAll()
 TravelHub.Build()
 GravityService.Start()
 
+-- Plots are claimed before any profile loads, and outpost builds read the
+-- claim, so a player's plot cannot be another player's plot.
+PlotService.Start()
+
 -- Services. PlayerData last: it starts sessions and fires Ready.
+PlayerData.SetLeaderboardProvider(Leaderboard.Build)
 Tutorial.Start()
 Extraction.Start()
 Contracts.Start()
@@ -202,4 +208,4 @@ task.spawn(function()
 	end
 end)
 
-print("[RelicRush] server ready: six regions built, 15 services online.")
+print("[RelicRush] server ready: six regions built, 16 services online, 12 plot slots.")

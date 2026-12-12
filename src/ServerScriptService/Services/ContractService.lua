@@ -5,59 +5,44 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Contracts = require(ReplicatedStorage.Config.Contracts)
 local Balance = require(ReplicatedStorage.Config.Balance)
+local ContractBoard = require(ReplicatedStorage.Shared.ContractBoard)
+local ContractProgress = require(ReplicatedStorage.Shared.ContractProgress)
 local PlayerData = require(script.Parent.PlayerDataService)
 
 local ContractService = {}
-local random = Random.new()
+
+local TEMPLATE_IDS = {}
+for _, template in ipairs(Contracts.templates) do
+	table.insert(TEMPLATE_IDS, template.id)
+end
 
 local function templateById(id)
 	return Contracts.get(id)
 end
 
-local function fillOffers(data, force)
-	local offers = data.contracts.offers
+local function todayBoard()
+	return ContractBoard.forDay(ContractBoard.day(os.time()), TEMPLATE_IDS, Balance.Contracts.offers)
+end
+
+-- The board is the same for everyone in the server. Your offers are today's
+-- board minus the contracts you already hold, so two players can accept the
+-- same contract and track it separately.
+local function refreshOffers(data)
 	local active = {}
 	for _, slot in ipairs(data.contracts.slots) do
 		if slot.templateId then
 			active[slot.templateId] = true
 		end
 	end
-	if force then
-		offers = {}
-	end
-	local used = {}
-	for _, id in ipairs(offers) do
-		used[id] = true
-	end
-	if not force then
-		for _, id in ipairs(offers) do
-			active[id] = true
+	local board = todayBoard()
+	local offers = {}
+	for _, id in ipairs(board) do
+		if not active[id] then
+			table.insert(offers, id)
 		end
 	end
-	-- Regional contracts come first so the board matches the region visited.
-	local pool = {}
-	local localPool = {}
-	for _, template in ipairs(Contracts.templates) do
-		if not active[template.id] then
-			if template.region == data.region then
-				table.insert(localPool, template.id)
-			else
-				table.insert(pool, template.id)
-			end
-		end
-	end
-	for index = #localPool, 2, -1 do
-		local other = random:NextInteger(1, index)
-		localPool[index], localPool[other] = localPool[other], localPool[index]
-	end
-	for _, id in ipairs(localPool) do
-		table.insert(pool, 1, id)
-	end
-	while #offers < Balance.Contracts.offers and #pool > 0 do
-		local index = random:NextInteger(1, #pool)
-		table.insert(offers, pool[index])
-		table.remove(pool, index)
-	end
+	data.contracts.boardDay = ContractBoard.day(os.time())
+	data.contracts.board = board
 	data.contracts.offers = offers
 end
 
@@ -65,9 +50,10 @@ function ContractService.ensureOffers(data)
 	if type(data.contracts.offers) ~= "table" then
 		data.contracts.offers = {}
 	end
-	if #data.contracts.offers == 0 then
-		fillOffers(data, false)
+	if type(data.contracts.slots) ~= "table" then
+		data.contracts.slots = {}
 	end
+	refreshOffers(data)
 end
 
 function ContractService.accept(player, payload)
@@ -102,13 +88,12 @@ function ContractService.accept(player, payload)
 			return { ok = false, error = "You already have that contract." }
 		end
 	end
-	table.remove(data.contracts.offers, offerIndex)
 	table.insert(data.contracts.slots, {
 		templateId = templateId,
 		progress = 0,
 		claimed = false,
 	})
-	fillOffers(data, false)
+	refreshOffers(data)
 	PlayerData.Toast(player, "Contract accepted: " .. template.title, "info")
 	PlayerData.Touch(player)
 	return { ok = true }
@@ -129,7 +114,7 @@ function ContractService.abandon(player, payload)
 	end
 	data.contracts.lastAbandon = stamp
 	table.remove(data.contracts.slots, index)
-	fillOffers(data, false)
+	refreshOffers(data)
 	PlayerData.Toast(player, "Contract abandoned.", "warn")
 	PlayerData.Touch(player)
 	return { ok = true }
@@ -160,7 +145,7 @@ function ContractService.claim(player, payload)
 	local cash = math.floor(template.reward.cash * bonus + 0.5)
 	data.contracts.completed = (data.contracts.completed or 0) + 1
 	table.remove(data.contracts.slots, index)
-	fillOffers(data, false)
+	refreshOffers(data)
 	PlayerData.GrantCash(player, cash)
 	PlayerData.GrantResearch(player, template.reward.research)
 	PlayerData.Toast(player, string.format("%s complete: +$%d, +%d research.", template.title, cash, template.reward.research), "success")
@@ -168,48 +153,16 @@ function ContractService.claim(player, payload)
 	return { ok = true, data = { cash = cash, research = template.reward.research } }
 end
 
-local function matches(template, event, data)
-	if template.region and event.region and event.region ~= template.region then
-		return false
-	end
-	if template.kind == "survey" then
-		return event.kind == "survey"
-	elseif template.kind == "sell" then
-		return event.kind == "sell"
-	elseif template.kind == "family" then
-		return event.kind == "relic" and event.family == template.filter.family
-	elseif template.kind == "region" then
-		return event.kind == "relic" and event.region == template.filter.region
-	elseif template.kind == "quality" then
-		return event.kind == "relic" and (event.quality or 0) >= (template.filter.quality or 0)
-	elseif template.kind == "rarity" then
-		return event.kind == "relic" and (event.rarityTier or 0) >= (template.filter.rarityTier or 1)
-	elseif template.kind == "site" then
-		return event.kind == "relic" and event.siteType == template.filter.siteType
-	end
-	return false
-end
-
 function ContractService.track(player, event)
 	local data = PlayerData.Get(player)
 	if not data then
 		return
 	end
-	local changed = false
-	for _, slot in ipairs(data.contracts.slots) do
-		local template = templateById(slot.templateId)
-		if template and not slot.claimed and slot.progress < template.target then
-			if matches(template, event, data) then
-				local amount = event.amount or 1
-				slot.progress = math.min(template.target, slot.progress + amount)
-				changed = true
-				if slot.progress >= template.target then
-					PlayerData.Toast(player, "Contract ready to claim: " .. template.title, "success")
-				end
-			end
-		end
+	local changed, completed = ContractProgress.apply(data.contracts.slots, templateById, event)
+	for _, template in ipairs(completed) do
+		PlayerData.Toast(player, "Contract ready to claim: " .. template.title, "success")
 	end
-	if changed then
+	if changed > 0 then
 		PlayerData.MarkDirty(player)
 	end
 end

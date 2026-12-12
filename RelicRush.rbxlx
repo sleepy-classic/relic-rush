@@ -287,9 +287,11 @@ function App.start()
 	local Extraction = require(script.Parent.Extraction)
 	local Panels = require(script.Parent.Panels)
 	local WorldLabels = require(script.Parent.WorldLabels)
+	local PlayerLabels = require(script.Parent.PlayerLabels)
 
 	HUD.init(App)
 	WorldLabels.init(App)
+	PlayerLabels.init(App)
 	Scanner.init(App)
 	Extraction.init(App)
 	Panels.init(App)
@@ -1351,7 +1353,12 @@ function HUD.update(state)
 	end
 	local region = Regions.get(state.region)
 	widgets.region.Text = string.upper(region and region.name or "UNKNOWN")
-	local bits = { string.upper(region and region.name or ""), string.format("%d SITES", #(state.sites or {})) }
+	local server = state.server or {}
+	local bits = {
+		string.upper(region and region.name or ""),
+		string.format("%d SITES", #(state.sites or {})),
+		string.format("%d/%d PLAYERS", server.count or 1, server.max or 12),
+	}
 	local weather = state.weather
 	if weather then
 		if weather.active then
@@ -2375,7 +2382,7 @@ local function renderContracts(state)
 		end
 	end
 
-	section(body, "Offers", "Four offers rotate in as slots free up.")
+	section(body, "Shared board", "The same four contracts are on offer to everyone in this server today. Two explorers can take the same one and both get credit.")
 	for _, offerId in ipairs(state.contracts.offers or {}) do
 		local template = Contracts.get(offerId)
 		if template then
@@ -2432,7 +2439,94 @@ local function renderProfile(state)
 	statPair(grid, "Best rarity", bestRarity and bestRarity.name or "Standard", 150, 112, 120)
 	statPair(grid, "Time played", Util.formatDuration(stats.playSeconds or 0), 286, 112, 120)
 
-	section(body, "Records", "Collection milestones and global leaderboards arrive with later milestones.")
+	local server = state.server or { count = 1, max = 12 }
+	section(body, "In this server", string.format("%d of %d explorers. Each plot belongs to one player only.", server.count or 1, server.max or 12))
+	for _, entry in ipairs(state.players or {}) do
+		local row = card(body, entry.isYou and 42 or 34)
+		UIBuild.text({
+			Parent = row,
+			Text = string.upper(entry.name or "Explorer"),
+			Font = Theme.Font.Display,
+			TextSize = 11,
+			TextColor3 = entry.isYou and Theme.Color.Amber or Theme.Color.Text,
+			Position = UDim2.fromOffset(12, 8),
+			Size = UDim2.new(1, -170, 0, 18),
+			TextTruncate = Enum.TextTruncate.AtEnd,
+		})
+		UIBuild.text({
+			Parent = row,
+			Text = string.format("%d RELICS", entry.relics or 0),
+			TextSize = 9,
+			TextColor3 = Theme.Color.TextMuted,
+			Position = UDim2.new(1, -142, 0, 10),
+			Size = UDim2.fromOffset(64, 14),
+			TextXAlignment = Enum.TextXAlignment.Right,
+		})
+		if entry.plot and entry.plot > 0 then
+			UIBuild.chip(row, string.format("PLOT %d", entry.plot), entry.isYou and Theme.Color.AmberDim or Theme.Color.TealDim, {
+				size = UDim2.fromOffset(66, 22),
+				position = UDim2.new(1, -72, 0, 7),
+			})
+		end
+	end
+
+	local leaderboard = state.leaderboard or { deepest = {}, most = {}, rarest = {} }
+	local function leaderSection(title, subtitle, rows, lineFor)
+		section(body, title, subtitle)
+		if #rows == 0 then
+			UIBuild.text({
+				Parent = body,
+				Text = "No find recorded yet this server. Dig something and take the top spot.",
+				TextSize = 10,
+				TextColor3 = Theme.Color.TextDim,
+				Size = UDim2.new(1, 0, 0, 18),
+			})
+		end
+		for index, entry in ipairs(rows) do
+			local row = card(body, 38)
+			UIBuild.text({
+				Parent = row,
+				Text = string.format("%d", index),
+				Font = Theme.Font.Display,
+				TextSize = 13,
+				TextColor3 = index == 1 and Theme.Color.Amber or Theme.Color.TextDim,
+				Position = UDim2.fromOffset(12, 8),
+				Size = UDim2.fromOffset(22, 20),
+			})
+			UIBuild.text({
+				Parent = row,
+				Text = string.upper(entry.name or "Explorer"),
+				TextSize = 11,
+				TextColor3 = Theme.Color.Text,
+				Position = UDim2.fromOffset(38, 9),
+				Size = UDim2.new(1, -190, 0, 18),
+				TextTruncate = Enum.TextTruncate.AtEnd,
+			})
+			UIBuild.text({
+				Parent = row,
+				Text = lineFor(entry),
+				TextSize = 10,
+				TextColor3 = Theme.Color.Teal,
+				TextXAlignment = Enum.TextXAlignment.Right,
+				Position = UDim2.new(1, -160, 0, 9),
+				Size = UDim2.fromOffset(148, 18),
+				TextTruncate = Enum.TextTruncate.AtEnd,
+			})
+		end
+	end
+	leaderSection("Deepest relic", "Server only. The deepest region any explorer has recovered from.", leaderboard.deepest or {}, function(entry)
+		local region = Regions.get(entry.deepestRegion)
+		return string.format("DEPTH %d · %s", entry.deepest or 0, region and region.name or "UNKNOWN")
+	end)
+	leaderSection("Most relics", "Server only. Total relics recovered by each explorer.", leaderboard.most or {}, function(entry)
+		return string.format("%d RELICS", entry.relics or 0)
+	end)
+	leaderSection("Rarest family", "Server only. The highest-tier find and the family it belongs to.", leaderboard.rarest or {}, function(entry)
+		local family = entry.rarestFamily and Families.get(entry.rarestFamily)
+		local rarity = Rarities.byTier[entry.rarestTier or 0]
+		return string.format("%s · %s", family and family.short or "?", rarity and rarity.name or "?")
+	end)
+
 	local found = 0
 	for _ in pairs(state.discovered or {}) do
 		found = found + 1
@@ -2571,6 +2665,177 @@ return Panels
           </Properties>
         </Item>
         <Item class="ModuleScript" referent="12">
+          <Properties>
+            <string name="Name">PlayerLabels</string>
+            <string name="Source"><![CDATA[--!nocheck
+-- PlayerLabels: one short-range name label per other player, built on the
+-- client. The same rules as the station labels: visible within 24 studs,
+-- depth tested so walls hide it, hidden while a panel is open, and never more
+-- than one label per player. No server-side billboards and no free text.
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Theme = require(ReplicatedStorage.Shared.Theme)
+local UIBuild = require(ReplicatedStorage.UIAssets.UIBuild)
+
+local PlayerLabels = {}
+
+local player = Players.LocalPlayer
+local playerGui = nil
+local appRef = nil
+local labels = {} -- [player] = { gui, title, detail }
+local elapsed = 0
+local RANGE = 24
+
+local function plotFor(userId)
+	local state = appRef and appRef.state
+	for _, entry in ipairs(state and state.players or {}) do
+		if entry.userId == userId then
+			return entry.plot
+		end
+	end
+	return nil
+end
+
+local function adorneeFor(other)
+	local character = other.Character
+	if not character then
+		return nil
+	end
+	return character:FindFirstChild("Head") or character:FindFirstChild("HumanoidRootPart")
+end
+
+local function make(other)
+	local gui = Instance.new("BillboardGui")
+	gui.Name = "PlayerLabel"
+	gui.AlwaysOnTop = false
+	gui.MaxDistance = RANGE
+	gui.Size = UDim2.fromScale(5.6, 1.15)
+	gui.LightInfluence = 0
+	gui.Brightness = 1
+	gui.Enabled = false
+	gui.Parent = playerGui
+
+	local panel = UIBuild.new("Frame", {
+		Parent = gui,
+		Name = "Panel",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Theme.Color.Void,
+		BackgroundTransparency = 0.18,
+		BorderSizePixel = 0,
+	})
+	UIBuild.corner(panel, UDim.new(0.3, 0))
+	UIBuild.stroke(panel, Theme.Color.TealDim, 1)
+
+	local title = UIBuild.new("TextLabel", {
+		Parent = panel,
+		Name = "Title",
+		Text = other.DisplayName,
+		Font = Enum.Font.GothamBold,
+		TextScaled = true,
+		TextColor3 = Theme.Color.Text,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		BackgroundTransparency = 1,
+		Position = UDim2.fromScale(0.06, 0.16),
+		Size = UDim2.fromScale(0.66, 0.68),
+	})
+
+	local detail = UIBuild.new("TextLabel", {
+		Parent = panel,
+		Name = "Detail",
+		Text = "",
+		Font = Enum.Font.GothamBold,
+		TextScaled = true,
+		TextColor3 = Theme.Color.Teal,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		BackgroundTransparency = 1,
+		Position = UDim2.fromScale(0.74, 0.2),
+		Size = UDim2.fromScale(0.22, 0.6),
+	})
+
+	labels[other] = { gui = gui, title = title, detail = detail }
+	gui.Adornee = adorneeFor(other)
+	other.CharacterAdded:Connect(function()
+		if labels[other] then
+			gui.Adornee = adorneeFor(other)
+		end
+	end)
+end
+
+local function remove(other)
+	local label = labels[other]
+	if label then
+		label.gui:Destroy()
+		labels[other] = nil
+	end
+end
+
+local function refresh()
+	for other, label in pairs(labels) do
+		if other.Parent ~= Players then
+			remove(other)
+		else
+			label.title.Text = other.DisplayName
+			local plot = plotFor(other.UserId)
+			label.detail.Text = plot and string.format("PLOT %d", plot) or ""
+			label.gui.Adornee = adorneeFor(other)
+		end
+	end
+end
+
+local function update()
+	if not playerGui then
+		return
+	end
+	local camera = Workspace.CurrentCamera
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	local panelOpen = appRef ~= nil and appRef.currentPanel ~= nil
+	for other, label in pairs(labels) do
+		local adornee = label.gui.Adornee
+		local show = camera ~= nil and root ~= nil and not panelOpen and adornee ~= nil
+		if show then
+			show = (root.Position - adornee.Position).Magnitude <= RANGE
+		end
+		label.gui.Enabled = show
+	end
+end
+
+function PlayerLabels.init(app)
+	appRef = app
+	playerGui = player:WaitForChild("PlayerGui")
+	for _, other in ipairs(Players:GetPlayers()) do
+		if other ~= player then
+			make(other)
+		end
+	end
+	Players.PlayerAdded:Connect(function(other)
+		if other ~= player then
+			make(other)
+		end
+	end)
+	Players.PlayerRemoving:Connect(remove)
+	app.onState(function()
+		refresh()
+	end)
+	RunService.Heartbeat:Connect(function(delta)
+		elapsed = elapsed + delta
+		if elapsed < 0.15 then
+			return
+		end
+		elapsed = 0
+		update()
+	end)
+end
+
+return PlayerLabels
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="13">
           <Properties>
             <string name="Name">Scanner</string>
             <string name="Source"><![CDATA[--!nocheck
@@ -2924,7 +3189,7 @@ return Scanner
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="13">
+        <Item class="ModuleScript" referent="14">
           <Properties>
             <string name="Name">WorldLabels</string>
             <string name="Source"><![CDATA[--!nocheck
@@ -3135,11 +3400,11 @@ return WorldLabels
         </Item>
       </Item>
     </Item>
-    <Item class="Folder" referent="14">
+    <Item class="Folder" referent="15">
       <Properties>
         <string name="Name">Config</string>
       </Properties>
-      <Item class="ModuleScript" referent="15">
+      <Item class="ModuleScript" referent="16">
         <Properties>
           <string name="Name">Balance</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -3149,6 +3414,12 @@ return WorldLabels
 local Balance = {}
 
 Balance.StartingCash = 250
+
+-- One server holds at most this many explorers. Every one gets a personal
+-- plot; PlotService uses OutpostLayout.PlotCount for the physical ring.
+Balance.Players = {
+	max = 12,
+}
 Balance.StartingResearch = 0
 Balance.ProfileVersion = 3
 
@@ -3271,7 +3542,7 @@ return Balance
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="16">
+      <Item class="ModuleScript" referent="17">
         <Properties>
           <string name="Name">Contracts</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -3539,7 +3810,7 @@ return Contracts
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="17">
+      <Item class="ModuleScript" referent="18">
         <Properties>
           <string name="Name">Equipment</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -3744,7 +4015,7 @@ return Equipment
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="18">
+      <Item class="ModuleScript" referent="19">
         <Properties>
           <string name="Name">Outpost</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -3873,7 +4144,7 @@ return Outpost
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="19">
+      <Item class="ModuleScript" referent="20">
         <Properties>
           <string name="Name">Regions</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -4149,7 +4420,7 @@ return Regions
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="20">
+      <Item class="ModuleScript" referent="21">
         <Properties>
           <string name="Name">Research</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -4261,7 +4532,7 @@ return Research
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="21">
+      <Item class="ModuleScript" referent="22">
         <Properties>
           <string name="Name">Tutorial</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -4323,11 +4594,11 @@ return Tutorial
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="22">
+    <Item class="Folder" referent="23">
       <Properties>
         <string name="Name">DataDefinitions</string>
       </Properties>
-      <Item class="ModuleScript" referent="23">
+      <Item class="ModuleScript" referent="24">
         <Properties>
           <string name="Name">Families</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -4421,7 +4692,7 @@ return Families
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="24">
+      <Item class="ModuleScript" referent="25">
         <Properties>
           <string name="Name">Rarities</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -4557,7 +4828,7 @@ return Rarities
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="25">
+      <Item class="ModuleScript" referent="26">
         <Properties>
           <string name="Name">Relics</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -4845,7 +5116,7 @@ return Relics
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="26">
+      <Item class="ModuleScript" referent="27">
         <Properties>
           <string name="Name">SiteTypes</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -4945,26 +5216,132 @@ return SiteTypes
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="27">
+    <Item class="Folder" referent="28">
       <Properties>
         <string name="Name">Remotes</string>
       </Properties>
-      <Item class="RemoteEvent" referent="28">
+      <Item class="RemoteEvent" referent="29">
         <Properties>
           <string name="Name">Push</string>
         </Properties>
       </Item>
-      <Item class="RemoteFunction" referent="29">
+      <Item class="RemoteFunction" referent="30">
         <Properties>
           <string name="Name">Request</string>
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="30">
+    <Item class="Folder" referent="31">
       <Properties>
         <string name="Name">Shared</string>
       </Properties>
-      <Item class="ModuleScript" referent="31">
+      <Item class="ModuleScript" referent="32">
+        <Properties>
+          <string name="Name">ContractBoard</string>
+          <string name="Source"><![CDATA[--!nocheck
+-- ContractBoard: the outpost's shared contract board. Every player in a server
+-- sees the same four offers for the same UTC day, so two players can accept
+-- the same contract and both track it independently. Pure: the service passes
+-- the template ids in, tests pass the catalogue straight in.
+local ContractBoard = {}
+
+local SECONDS_PER_DAY = 86400
+local MODULUS = 2147483647
+
+function ContractBoard.day(stamp)
+	return math.floor((tonumber(stamp) or os.time()) / SECONDS_PER_DAY)
+end
+
+-- Deterministic shuffle seeded by the day number. Same day, same board.
+function ContractBoard.forDay(day, templateIds, count)
+	local pool = {}
+	for index, id in ipairs(templateIds or {}) do
+		pool[index] = id
+	end
+	local seed = (math.floor(tonumber(day) or 0) * 1103515245 + 12345) % MODULUS
+	if seed <= 0 then
+		seed = seed + MODULUS - 1
+	end
+	local function nextInt(limit)
+		seed = (16807 * seed) % MODULUS
+		return (seed % limit) + 1
+	end
+	for index = #pool, 2, -1 do
+		local other = nextInt(index)
+		pool[index], pool[other] = pool[other], pool[index]
+	end
+	local wanted = math.min(math.max(0, math.floor(tonumber(count) or 0)), #pool)
+	local out = {}
+	for index = 1, wanted do
+		out[index] = pool[index]
+	end
+	return out
+end
+
+return ContractBoard
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="33">
+        <Properties>
+          <string name="Name">ContractProgress</string>
+          <string name="Source"><![CDATA[--!nocheck
+-- ContractProgress: pure matching and progress for field contracts. Each
+-- player owns their own slot list, so two players holding the same shared
+-- contract each make progress from their own actions.
+local ContractProgress = {}
+
+function ContractProgress.matches(template, event)
+	if type(template) ~= "table" or type(event) ~= "table" then
+		return false
+	end
+	if template.region and event.region and event.region ~= template.region then
+		return false
+	end
+	if template.kind == "survey" then
+		return event.kind == "survey"
+	elseif template.kind == "sell" then
+		return event.kind == "sell"
+	elseif template.kind == "family" then
+		return event.kind == "relic" and event.family == template.filter.family
+	elseif template.kind == "region" then
+		return event.kind == "relic" and event.region == template.filter.region
+	elseif template.kind == "quality" then
+		return event.kind == "relic" and (event.quality or 0) >= (template.filter.quality or 0)
+	elseif template.kind == "rarity" then
+		return event.kind == "relic" and (event.rarityTier or 0) >= (template.filter.rarityTier or 1)
+	elseif template.kind == "site" then
+		return event.kind == "relic" and event.siteType == template.filter.siteType
+	end
+	return false
+end
+
+-- Applies one event to a slot list. Returns the number of slots that moved
+-- and the templates that just became complete, so the caller can toast once.
+function ContractProgress.apply(slots, getTemplate, event)
+	local changed = 0
+	local completed = {}
+	for _, slot in ipairs(slots or {}) do
+		local template = getTemplate and getTemplate(slot.templateId)
+		if template and not slot.claimed and slot.progress < template.target then
+			if ContractProgress.matches(template, event) then
+				local amount = math.max(1, math.floor(tonumber(event.amount) or 1))
+				slot.progress = math.min(template.target, slot.progress + amount)
+				changed = changed + 1
+				if slot.progress >= template.target then
+					table.insert(completed, template)
+				end
+			end
+		end
+	end
+	return changed, completed
+end
+
+return ContractProgress
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="34">
         <Properties>
           <string name="Name">Coolant</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5022,7 +5399,51 @@ return Coolant
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="32">
+      <Item class="ModuleScript" referent="35">
+        <Properties>
+          <string name="Name">Leaderboard</string>
+          <string name="Source"><![CDATA[--!nocheck
+-- Leaderboard: server-scoped find rankings. Three boards share one entry list:
+-- deepest relic, most relics and rarest family. Pure ranking, no networking.
+local Leaderboard = {}
+
+local function ranked(entries, key, limit)
+	local list = {}
+	for _, entry in ipairs(entries or {}) do
+		if (entry[key] or 0) > 0 then
+			table.insert(list, entry)
+		end
+	end
+	table.sort(list, function(a, b)
+		if (a[key] or 0) ~= (b[key] or 0) then
+			return (a[key] or 0) > (b[key] or 0)
+		end
+		if (a.relics or 0) ~= (b.relics or 0) then
+			return (a.relics or 0) > (b.relics or 0)
+		end
+		return tostring(a.name or "") < tostring(b.name or "")
+	end)
+	local out = {}
+	for index = 1, math.min(limit, #list) do
+		out[index] = list[index]
+	end
+	return out
+end
+
+function Leaderboard.build(entries, limit)
+	limit = math.max(0, math.floor(tonumber(limit) or 5))
+	return {
+		deepest = ranked(entries, "deepest", limit),
+		most = ranked(entries, "relics", limit),
+		rarest = ranked(entries, "rarestTier", limit),
+	}
+end
+
+return Leaderboard
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="36">
         <Properties>
           <string name="Name">Net</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5041,7 +5462,85 @@ return {
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="33">
+      <Item class="ModuleScript" referent="37">
+        <Properties>
+          <string name="Name">PlotOwnership</string>
+          <string name="Source"><![CDATA[--!nocheck
+-- PlotOwnership: pure bookkeeping for the personal plots around the shared
+-- outpost. A session claims exactly one free plot; the claim is released when
+-- the player leaves. Only the owner may edit their plot or its displays.
+local PlotOwnership = {}
+
+function PlotOwnership.new(count)
+	return {
+		count = math.max(0, math.floor(tonumber(count) or 0)),
+		claims = {}, -- [plotIndex] = userId
+		byUser = {}, -- [userId] = plotIndex
+	}
+end
+
+function PlotOwnership.indexOf(state, userId)
+	if type(state) ~= "table" or type(userId) ~= "number" then
+		return nil
+	end
+	return state.byUser[userId]
+end
+
+function PlotOwnership.claim(state, userId)
+	if type(userId) ~= "number" then
+		return nil
+	end
+	local existing = state.byUser[userId]
+	if existing then
+		return existing
+	end
+	for index = 1, state.count do
+		if not state.claims[index] then
+			state.claims[index] = userId
+			state.byUser[userId] = index
+			return index
+		end
+	end
+	return nil
+end
+
+function PlotOwnership.release(state, userId)
+	local index = state.byUser[userId]
+	if not index then
+		return false
+	end
+	state.byUser[userId] = nil
+	if state.claims[index] == userId then
+		state.claims[index] = nil
+	end
+	return true
+end
+
+function PlotOwnership.owner(state, index)
+	if type(index) ~= "number" then
+		return nil
+	end
+	return state.claims[index]
+end
+
+-- A player may only touch the plot the server assigned to them.
+function PlotOwnership.canEdit(state, userId, index)
+	return index ~= nil and state.byUser[userId] == index
+end
+
+function PlotOwnership.used(state)
+	local count = 0
+	for _ in pairs(state.byUser) do
+		count = count + 1
+	end
+	return count
+end
+
+return PlotOwnership
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="38">
         <Properties>
           <string name="Name">RegionPlanner</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5279,7 +5778,7 @@ return RegionPlanner
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="34">
+      <Item class="ModuleScript" referent="39">
         <Properties>
           <string name="Name">RegionProgress</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5348,7 +5847,7 @@ return RegionProgress
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="35">
+      <Item class="ModuleScript" referent="40">
         <Properties>
           <string name="Name">RelicRoll</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5432,7 +5931,7 @@ return RelicRoll
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="36">
+      <Item class="ModuleScript" referent="41">
         <Properties>
           <string name="Name">Signal</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5480,7 +5979,7 @@ return Signal
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="37">
+      <Item class="ModuleScript" referent="42">
         <Properties>
           <string name="Name">Stats</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5603,7 +6102,7 @@ return Stats
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="38">
+      <Item class="ModuleScript" referent="43">
         <Properties>
           <string name="Name">Theme</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5686,7 +6185,7 @@ return Theme
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="39">
+      <Item class="ModuleScript" referent="44">
         <Properties>
           <string name="Name">Util</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5834,7 +6333,7 @@ return Util
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="40">
+      <Item class="ModuleScript" referent="45">
         <Properties>
           <string name="Name">Valuation</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5902,7 +6401,7 @@ return Valuation
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="41">
+      <Item class="ModuleScript" referent="46">
         <Properties>
           <string name="Name">Weather</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5953,11 +6452,11 @@ return Weather
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="42">
+    <Item class="Folder" referent="47">
       <Properties>
         <string name="Name">UIAssets</string>
       </Properties>
-      <Item class="ModuleScript" referent="43">
+      <Item class="ModuleScript" referent="48">
         <Properties>
           <string name="Name">UIBuild</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6325,11 +6824,11 @@ return UIBuild
       </Item>
     </Item>
   </Item>
-  <Item class="ServerScriptService" referent="44">
+  <Item class="ServerScriptService" referent="49">
     <Properties>
       <string name="Name">ServerScriptService</string>
     </Properties>
-    <Item class="Script" referent="45">
+    <Item class="Script" referent="50">
       <Properties>
         <string name="Name">Main</string>
         <token name="RunContext">0</token>
@@ -6352,6 +6851,7 @@ local Equipment = require(Services.EquipmentService)
 local Research = require(Services.ResearchService)
 local Contracts = require(Services.ContractService)
 local Outpost = require(Services.OutpostService)
+local PlotService = require(Services.PlotService)
 local Region = require(Services.RegionService)
 local Tutorial = require(Services.TutorialService)
 local Purchase = require(Services.PurchaseService)
@@ -6517,7 +7017,12 @@ RegionBuilder.BuildAll()
 TravelHub.Build()
 GravityService.Start()
 
+-- Plots are claimed before any profile loads, and outpost builds read the
+-- claim, so a player's plot cannot be another player's plot.
+PlotService.Start()
+
 -- Services. PlayerData last: it starts sessions and fires Ready.
+PlayerData.SetLeaderboardProvider(Leaderboard.Build)
 Tutorial.Start()
 Extraction.Start()
 Contracts.Start()
@@ -6537,15 +7042,15 @@ task.spawn(function()
 	end
 end)
 
-print("[RelicRush] server ready: six regions built, 15 services online.")
+print("[RelicRush] server ready: six regions built, 16 services online, 12 plot slots.")
 ]]></string>
       </Properties>
     </Item>
-    <Item class="Folder" referent="46">
+    <Item class="Folder" referent="51">
       <Properties>
         <string name="Name">Services</string>
       </Properties>
-      <Item class="ModuleScript" referent="47">
+      <Item class="ModuleScript" referent="52">
         <Properties>
           <string name="Name">ContractService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6555,59 +7060,44 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Contracts = require(ReplicatedStorage.Config.Contracts)
 local Balance = require(ReplicatedStorage.Config.Balance)
+local ContractBoard = require(ReplicatedStorage.Shared.ContractBoard)
+local ContractProgress = require(ReplicatedStorage.Shared.ContractProgress)
 local PlayerData = require(script.Parent.PlayerDataService)
 
 local ContractService = {}
-local random = Random.new()
+
+local TEMPLATE_IDS = {}
+for _, template in ipairs(Contracts.templates) do
+	table.insert(TEMPLATE_IDS, template.id)
+end
 
 local function templateById(id)
 	return Contracts.get(id)
 end
 
-local function fillOffers(data, force)
-	local offers = data.contracts.offers
+local function todayBoard()
+	return ContractBoard.forDay(ContractBoard.day(os.time()), TEMPLATE_IDS, Balance.Contracts.offers)
+end
+
+-- The board is the same for everyone in the server. Your offers are today's
+-- board minus the contracts you already hold, so two players can accept the
+-- same contract and track it separately.
+local function refreshOffers(data)
 	local active = {}
 	for _, slot in ipairs(data.contracts.slots) do
 		if slot.templateId then
 			active[slot.templateId] = true
 		end
 	end
-	if force then
-		offers = {}
-	end
-	local used = {}
-	for _, id in ipairs(offers) do
-		used[id] = true
-	end
-	if not force then
-		for _, id in ipairs(offers) do
-			active[id] = true
+	local board = todayBoard()
+	local offers = {}
+	for _, id in ipairs(board) do
+		if not active[id] then
+			table.insert(offers, id)
 		end
 	end
-	-- Regional contracts come first so the board matches the region visited.
-	local pool = {}
-	local localPool = {}
-	for _, template in ipairs(Contracts.templates) do
-		if not active[template.id] then
-			if template.region == data.region then
-				table.insert(localPool, template.id)
-			else
-				table.insert(pool, template.id)
-			end
-		end
-	end
-	for index = #localPool, 2, -1 do
-		local other = random:NextInteger(1, index)
-		localPool[index], localPool[other] = localPool[other], localPool[index]
-	end
-	for _, id in ipairs(localPool) do
-		table.insert(pool, 1, id)
-	end
-	while #offers < Balance.Contracts.offers and #pool > 0 do
-		local index = random:NextInteger(1, #pool)
-		table.insert(offers, pool[index])
-		table.remove(pool, index)
-	end
+	data.contracts.boardDay = ContractBoard.day(os.time())
+	data.contracts.board = board
 	data.contracts.offers = offers
 end
 
@@ -6615,9 +7105,10 @@ function ContractService.ensureOffers(data)
 	if type(data.contracts.offers) ~= "table" then
 		data.contracts.offers = {}
 	end
-	if #data.contracts.offers == 0 then
-		fillOffers(data, false)
+	if type(data.contracts.slots) ~= "table" then
+		data.contracts.slots = {}
 	end
+	refreshOffers(data)
 end
 
 function ContractService.accept(player, payload)
@@ -6652,13 +7143,12 @@ function ContractService.accept(player, payload)
 			return { ok = false, error = "You already have that contract." }
 		end
 	end
-	table.remove(data.contracts.offers, offerIndex)
 	table.insert(data.contracts.slots, {
 		templateId = templateId,
 		progress = 0,
 		claimed = false,
 	})
-	fillOffers(data, false)
+	refreshOffers(data)
 	PlayerData.Toast(player, "Contract accepted: " .. template.title, "info")
 	PlayerData.Touch(player)
 	return { ok = true }
@@ -6679,7 +7169,7 @@ function ContractService.abandon(player, payload)
 	end
 	data.contracts.lastAbandon = stamp
 	table.remove(data.contracts.slots, index)
-	fillOffers(data, false)
+	refreshOffers(data)
 	PlayerData.Toast(player, "Contract abandoned.", "warn")
 	PlayerData.Touch(player)
 	return { ok = true }
@@ -6710,7 +7200,7 @@ function ContractService.claim(player, payload)
 	local cash = math.floor(template.reward.cash * bonus + 0.5)
 	data.contracts.completed = (data.contracts.completed or 0) + 1
 	table.remove(data.contracts.slots, index)
-	fillOffers(data, false)
+	refreshOffers(data)
 	PlayerData.GrantCash(player, cash)
 	PlayerData.GrantResearch(player, template.reward.research)
 	PlayerData.Toast(player, string.format("%s complete: +$%d, +%d research.", template.title, cash, template.reward.research), "success")
@@ -6718,48 +7208,16 @@ function ContractService.claim(player, payload)
 	return { ok = true, data = { cash = cash, research = template.reward.research } }
 end
 
-local function matches(template, event, data)
-	if template.region and event.region and event.region ~= template.region then
-		return false
-	end
-	if template.kind == "survey" then
-		return event.kind == "survey"
-	elseif template.kind == "sell" then
-		return event.kind == "sell"
-	elseif template.kind == "family" then
-		return event.kind == "relic" and event.family == template.filter.family
-	elseif template.kind == "region" then
-		return event.kind == "relic" and event.region == template.filter.region
-	elseif template.kind == "quality" then
-		return event.kind == "relic" and (event.quality or 0) >= (template.filter.quality or 0)
-	elseif template.kind == "rarity" then
-		return event.kind == "relic" and (event.rarityTier or 0) >= (template.filter.rarityTier or 1)
-	elseif template.kind == "site" then
-		return event.kind == "relic" and event.siteType == template.filter.siteType
-	end
-	return false
-end
-
 function ContractService.track(player, event)
 	local data = PlayerData.Get(player)
 	if not data then
 		return
 	end
-	local changed = false
-	for _, slot in ipairs(data.contracts.slots) do
-		local template = templateById(slot.templateId)
-		if template and not slot.claimed and slot.progress < template.target then
-			if matches(template, event, data) then
-				local amount = event.amount or 1
-				slot.progress = math.min(template.target, slot.progress + amount)
-				changed = true
-				if slot.progress >= template.target then
-					PlayerData.Toast(player, "Contract ready to claim: " .. template.title, "success")
-				end
-			end
-		end
+	local changed, completed = ContractProgress.apply(data.contracts.slots, templateById, event)
+	for _, template in ipairs(completed) do
+		PlayerData.Toast(player, "Contract ready to claim: " .. template.title, "success")
 	end
-	if changed then
+	if changed > 0 then
 		PlayerData.MarkDirty(player)
 	end
 end
@@ -6789,7 +7247,7 @@ return ContractService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="48">
+      <Item class="ModuleScript" referent="53">
         <Properties>
           <string name="Name">EconomyService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6992,7 +7450,7 @@ return EconomyService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="49">
+      <Item class="ModuleScript" referent="54">
         <Properties>
           <string name="Name">EquipmentService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7070,7 +7528,7 @@ return EquipmentService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="50">
+      <Item class="ModuleScript" referent="55">
         <Properties>
           <string name="Name">EventService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7101,7 +7559,7 @@ return EventService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="51">
+      <Item class="ModuleScript" referent="56">
         <Properties>
           <string name="Name">ExtractionService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7389,6 +7847,17 @@ local function finish(player)
 	data.stats.bestQuality = math.max(data.stats.bestQuality or 0, record.quality)
 	local tier = Rarities.defs[record.rarity] and Rarities.defs[record.rarity].tier or 1
 	data.stats.bestTier = math.max(data.stats.bestTier or 0, tier)
+	-- Server leaderboard inputs: how deep the find was and the rarest family.
+	local regionDef = Regions.get(data.region)
+	local depth = (regionDef and regionDef.depth) or 1
+	if depth > (data.stats.deepestDepth or 0) then
+		data.stats.deepestDepth = depth
+		data.stats.deepestRegion = data.region
+	end
+	if tier > (data.stats.rarestTier or 0) then
+		data.stats.rarestTier = tier
+		data.stats.rarestFamily = def.family
+	end
 	PlayerData.MarkDirty(player)
 
 	WorldState.Deplete(site, Balance.Sites.respawnSeconds)
@@ -7458,7 +7927,7 @@ return ExtractionService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="52">
+      <Item class="ModuleScript" referent="57">
         <Properties>
           <string name="Name">GravityService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7539,30 +8008,40 @@ return GravityService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="53">
+      <Item class="ModuleScript" referent="58">
         <Properties>
           <string name="Name">LeaderboardService</string>
           <string name="Source"><![CDATA[--!nocheck
--- LeaderboardService is a planned milestone 4 system.
--- NOT WIRED: no remote action is registered and the profile screen says global
--- leaderboards arrive with multiplayer. Nothing is fabricated here.
+-- LeaderboardService: server-scoped find rankings. Deepest relic, most relics
+-- and rarest family are recomputed from the players in this server only, so no
+-- global service or extra network traffic is needed. Rankings are pushed with
+-- the ordinary state snapshot.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Leaderboard = require(ReplicatedStorage.Shared.Leaderboard)
+
 local LeaderboardService = {}
 
-LeaderboardService.available = false
+LeaderboardService.available = true
+LeaderboardService.topSize = 5
 
-function LeaderboardService.Top()
-	return {}
+function LeaderboardService.Build(entries)
+	return Leaderboard.build(entries, LeaderboardService.topSize)
+end
+
+function LeaderboardService.Top(entries)
+	return LeaderboardService.Build(entries)
 end
 
 function LeaderboardService.Start()
-	-- Intentionally empty until milestone 4.
+	-- Nothing to start: rankings are derived from live sessions on every push.
 end
 
 return LeaderboardService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="54">
+      <Item class="ModuleScript" referent="59">
         <Properties>
           <string name="Name">OutpostService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7616,7 +8095,7 @@ return OutpostService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="55">
+      <Item class="ModuleScript" referent="60">
         <Properties>
           <string name="Name">PlayerDataService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7638,6 +8117,7 @@ local Signal = require(ReplicatedStorage.Shared.Signal)
 local Net = require(ReplicatedStorage.Shared.Net)
 local WorldState = require(script.Parent.Parent.World.WorldState)
 local OutpostLayout = require(script.Parent.Parent.World.OutpostLayout)
+local PlotService = require(script.Parent.PlotService)
 
 local PlayerData = {}
 PlayerData.Ready = Signal.new()
@@ -7649,7 +8129,13 @@ local LOCK_TIMEOUT = Balance.Save.lockTimeout
 local JOB_ID = (game.JobId ~= "" and game.JobId) or ("studio_" .. tostring(os.time()))
 local sessions = {}
 local shuttingDown = false
+local leaderboardProvider = nil
 local store = DataStoreService:GetDataStore(STORE_NAME)
+
+-- Main registers the server-scoped ranking builder before any session starts.
+function PlayerData.SetLeaderboardProvider(provider)
+	leaderboardProvider = provider
+end
 
 local function now()
 	return os.time()
@@ -7949,6 +8435,43 @@ function PlayerData.BuildState(player)
 	if session.joinClock then
 		playSeconds = playSeconds + math.max(0, math.floor(os.clock() - session.joinClock))
 	end
+
+	-- Presence: who is in this server and which plot is theirs. The client
+	-- only ever reads this; plot claims stay on the server.
+	local roster = {}
+	local entries = {}
+	for _, other in ipairs(Players:GetPlayers()) do
+		local otherSession = sessions[other.UserId]
+		local otherData = otherSession and otherSession.data
+		local plot = PlotService.IndexFor(other.UserId) or 0
+		local relics = otherData and otherData.stats.extractions or 0
+		table.insert(roster, {
+			userId = other.UserId,
+			name = other.DisplayName,
+			plot = plot,
+			relics = relics,
+			isYou = other == player,
+		})
+		if otherData then
+			table.insert(entries, {
+				userId = other.UserId,
+				name = other.DisplayName,
+				plot = plot,
+				relics = relics,
+				deepest = otherData.stats.deepestDepth or 0,
+				deepestRegion = otherData.stats.deepestRegion,
+				rarestTier = otherData.stats.rarestTier or 0,
+				rarestFamily = otherData.stats.rarestFamily,
+			})
+		end
+	end
+	table.sort(roster, function(a, b)
+		if a.plot ~= b.plot then
+			return a.plot < b.plot
+		end
+		return a.name < b.name
+	end)
+
 	return {
 		userId = player.UserId,
 		displayName = player.DisplayName,
@@ -7990,6 +8513,9 @@ function PlayerData.BuildState(player)
 			shortcutNeeds = (Regions.get(data.region) and Regions.get(data.region).shortcut and Regions.get(data.region).shortcut.discoveriesNeeded) or nil,
 		},
 		sites = WorldState.ClientSites(data, stats),
+		players = roster,
+		server = { count = #roster, max = Balance.Players.max },
+		leaderboard = leaderboardProvider and leaderboardProvider(entries) or { deepest = {}, most = {}, rarest = {} },
 		serverTime = now(),
 	}
 end
@@ -8000,6 +8526,15 @@ function PlayerData.PushState(player)
 		Net.Push:FireClient(player, "state", state)
 	end
 	return state
+end
+
+-- A join or leave changes the roster for everyone, so refresh every session.
+function PlayerData.Broadcast()
+	for _, other in ipairs(Players:GetPlayers()) do
+		if sessions[other.UserId] then
+			PlayerData.PushState(other)
+		end
+	end
 end
 
 function PlayerData.Touch(player)
@@ -8071,6 +8606,14 @@ local function startSession(player)
 	if sessions[player.UserId] then
 		return
 	end
+	-- The server is capped at twelve explorers; the thirteenth waits for a slot.
+	if #Players:GetPlayers() > Balance.Players.max then
+		player:Kick("This outpost is full (12 explorers). Rejoin in a moment.")
+		return
+	end
+	if not player.Parent then
+		return
+	end
 	local session = {
 		player = player,
 		data = newProfile(),
@@ -8099,7 +8642,7 @@ local function startSession(player)
 	end
 
 	PlayerData.Ready:Fire(player)
-	PlayerData.PushState(player)
+	PlayerData.Broadcast()
 
 	task.defer(function()
 		if player.Parent then
@@ -8153,6 +8696,7 @@ function PlayerData.Start()
 				saveSession(player, true)
 			end
 			sessions[player.UserId] = nil
+			PlayerData.Broadcast()
 		end
 	end)
 
@@ -8200,7 +8744,68 @@ return PlayerData
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="56">
+      <Item class="ModuleScript" referent="61">
+        <Properties>
+          <string name="Name">PlotService</string>
+          <string name="Source"><![CDATA[--!nocheck
+-- PlotService: who owns which personal plot on this server. Claims are made
+-- when a player joins and released when they leave; nothing on the client can
+-- change them. A player never edits another player's plot.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Balance = require(ReplicatedStorage.Config.Balance)
+local Layout = require(script.Parent.Parent.World.OutpostLayout)
+local PlotOwnership = require(ReplicatedStorage.Shared.PlotOwnership)
+
+local PlotService = {}
+local state = PlotOwnership.new(Layout.PlotCount)
+
+function PlotService.IndexFor(userId)
+	return PlotOwnership.indexOf(state, userId)
+end
+
+function PlotService.OwnerOf(index)
+	return PlotOwnership.owner(state, index)
+end
+
+function PlotService.IsOwner(player, index)
+	if not player or not player.Parent then
+		return false
+	end
+	return PlotOwnership.canEdit(state, player.UserId, index)
+end
+
+function PlotService.Used()
+	return PlotOwnership.used(state)
+end
+
+function PlotService.Max()
+	return Balance.Players.max
+end
+
+local function claim(player)
+	local index = PlotOwnership.claim(state, player.UserId)
+	if not index then
+		player:Kick("The outpost plots are full. Rejoin in a moment.")
+	end
+end
+
+function PlotService.Start()
+	Players.PlayerAdded:Connect(claim)
+	for _, player in ipairs(Players:GetPlayers()) do
+		claim(player)
+	end
+	Players.PlayerRemoving:Connect(function(player)
+		PlotOwnership.release(state, player.UserId)
+	end)
+end
+
+return PlotService
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="62">
         <Properties>
           <string name="Name">PrestigeService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8228,7 +8833,7 @@ return PrestigeService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="57">
+      <Item class="ModuleScript" referent="63">
         <Properties>
           <string name="Name">PurchaseService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8263,7 +8868,7 @@ return PurchaseService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="58">
+      <Item class="ModuleScript" referent="64">
         <Properties>
           <string name="Name">RegionService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8439,7 +9044,7 @@ return RegionService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="59">
+      <Item class="ModuleScript" referent="65">
         <Properties>
           <string name="Name">RelicService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8531,7 +9136,7 @@ return RelicService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="60">
+      <Item class="ModuleScript" referent="66">
         <Properties>
           <string name="Name">ResearchService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8589,7 +9194,7 @@ return ResearchService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="61">
+      <Item class="ModuleScript" referent="67">
         <Properties>
           <string name="Name">ScannerService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8816,7 +9421,7 @@ return ScannerService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="62">
+      <Item class="ModuleScript" referent="68">
         <Properties>
           <string name="Name">SecurityService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8973,7 +9578,7 @@ return Security
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="63">
+      <Item class="ModuleScript" referent="69">
         <Properties>
           <string name="Name">TutorialService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -9074,11 +9679,11 @@ return TutorialService
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="64">
+    <Item class="Folder" referent="70">
       <Properties>
         <string name="Name">World</string>
       </Properties>
-      <Item class="ModuleScript" referent="65">
+      <Item class="ModuleScript" referent="71">
         <Properties>
           <string name="Name">BuildKit</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -9220,7 +9825,7 @@ return BuildKit
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="66">
+      <Item class="ModuleScript" referent="72">
         <Properties>
           <string name="Name">MeadowlandsBuilder</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -9282,7 +9887,7 @@ return MeadowlandsBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="67">
+      <Item class="ModuleScript" referent="73">
         <Properties>
           <string name="Name">OutpostBuilder</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -9295,6 +9900,7 @@ local RunService = game:GetService("RunService")
 
 local Outpost = require(ReplicatedStorage.Config.Outpost)
 local PlayerData = require(script.Parent.Parent.Services.PlayerDataService)
+local PlotService = require(script.Parent.Parent.Services.PlotService)
 local Layout = require(script.Parent.OutpostLayout)
 local BuildKit = require(script.Parent.BuildKit)
 local StationKit = require(script.Parent.StationKit)
@@ -9311,11 +9917,12 @@ local function p(parent, name, size, cframe, key, options)
 end
 
 function OutpostBuilder.PlotIndex(userId)
-	return Layout.PlotIndex(userId)
+	return PlotService.IndexFor(userId)
 end
 
 function OutpostBuilder.PlotCFrame(userId)
-	return Layout.PlotCFrame(userId)
+	local index = PlotService.IndexFor(userId)
+	return index and Layout.PlotCFrameAt(index) or nil
 end
 
 local function slotOffset(index)
@@ -9403,7 +10010,8 @@ end
 
 function OutpostBuilder.Build(player)
 	local data = PlayerData.Get(player)
-	if not data then
+	local index = PlotService.IndexFor(player.UserId)
+	if not data or not index then
 		return
 	end
 	OutpostBuilder.Clear(player)
@@ -9413,7 +10021,7 @@ function OutpostBuilder.Build(player)
 	model.Parent = game:GetService("Workspace").OutpostTemplates
 	plots[player.UserId] = model
 
-	local plotCFrame = OutpostBuilder.PlotCFrame(player.UserId)
+	local plotCFrame = Layout.PlotCFrameAt(index)
 	buildPlatform(model, plotCFrame, player.DisplayName)
 
 	local index = 0
@@ -9446,6 +10054,9 @@ function OutpostBuilder.Refresh(player, stationId)
 	if not def then
 		return
 	end
+	if not PlotService.IsOwner(player, PlotService.IndexFor(player.UserId)) then
+		return
+	end
 	local slot = 1
 	for index, id in ipairs(Outpost.order) do
 		if id == stationId then
@@ -9457,7 +10068,7 @@ function OutpostBuilder.Refresh(player, stationId)
 		existing:Destroy()
 	end
 	local level = data.outpost.stations[stationId] or 1
-	buildStation(model, def, level, slot, OutpostBuilder.PlotCFrame(player.UserId))
+	buildStation(model, def, level, slot, Layout.PlotCFrameAt(PlotService.IndexFor(player.UserId)))
 end
 
 function OutpostBuilder.Clear(player)
@@ -9485,7 +10096,7 @@ return OutpostBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="68">
+      <Item class="ModuleScript" referent="74">
         <Properties>
           <string name="Name">OutpostLayout</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -9504,7 +10115,7 @@ OutpostLayout.SpawnLookAt = Vector3.new(0, 7, -13)
 
 -- Personal plot ring -------------------------------------------------------
 OutpostLayout.PlotRadius = 96
-OutpostLayout.PlotCount = 8
+OutpostLayout.PlotCount = 12
 OutpostLayout.PlotSize = 48
 OutpostLayout.PlotTop = 1.4
 OutpostLayout.StationSpacing = 15.5
@@ -9527,12 +10138,15 @@ function OutpostLayout.PlotIndex(userId)
 	return (math.abs(userId) % OutpostLayout.PlotCount) + 1
 end
 
-function OutpostLayout.PlotCFrame(userId)
-	local index = OutpostLayout.PlotIndex(userId)
+function OutpostLayout.PlotCFrameAt(index)
 	local angle = math.rad((index - 1) * (360 / OutpostLayout.PlotCount))
 	local x = math.cos(angle) * OutpostLayout.PlotRadius
 	local z = math.sin(angle) * OutpostLayout.PlotRadius
 	return CFrame.new(x, 0, z) * CFrame.Angles(0, -angle, 0)
+end
+
+function OutpostLayout.PlotCFrame(userId)
+	return OutpostLayout.PlotCFrameAt(OutpostLayout.PlotIndex(userId))
 end
 
 -- The eight plot centres, used to keep the ground flat under every plot.
@@ -9549,7 +10163,7 @@ return OutpostLayout
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="69">
+      <Item class="ModuleScript" referent="75">
         <Properties>
           <string name="Name">OutpostSite</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -9827,7 +10441,7 @@ return OutpostSite
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="70">
+      <Item class="ModuleScript" referent="76">
         <Properties>
           <string name="Name">RegionBuilder</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -10297,7 +10911,7 @@ return RegionBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="71">
+      <Item class="ModuleScript" referent="77">
         <Properties>
           <string name="Name">SiteBuilder</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -10444,7 +11058,7 @@ return SiteBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="72">
+      <Item class="ModuleScript" referent="78">
         <Properties>
           <string name="Name">StationKit</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -10820,7 +11434,7 @@ return StationKit
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="73">
+      <Item class="ModuleScript" referent="79">
         <Properties>
           <string name="Name">TerrainBuilder</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -11095,7 +11709,7 @@ return TerrainBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="74">
+      <Item class="ModuleScript" referent="80">
         <Properties>
           <string name="Name">TravelHub</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -11221,7 +11835,7 @@ return TravelHub
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="75">
+      <Item class="ModuleScript" referent="81">
         <Properties>
           <string name="Name">WorldPalette</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -11289,7 +11903,7 @@ return WorldPalette
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="76">
+      <Item class="ModuleScript" referent="82">
         <Properties>
           <string name="Name">WorldState</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -11505,11 +12119,11 @@ return WorldState
       </Item>
     </Item>
   </Item>
-  <Item class="StarterGui" referent="77">
+  <Item class="StarterGui" referent="83">
     <Properties>
       <string name="Name">StarterGui</string>
     </Properties>
-    <Item class="ScreenGui" referent="78">
+    <Item class="ScreenGui" referent="84">
       <Properties>
         <string name="Name">CatalogueUI</string>
         <int name="DisplayOrder">10</int>
@@ -11518,7 +12132,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="79">
+    <Item class="ScreenGui" referent="85">
       <Properties>
         <string name="Name">ContractUI</string>
         <int name="DisplayOrder">10</int>
@@ -11527,7 +12141,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="80">
+    <Item class="ScreenGui" referent="86">
       <Properties>
         <string name="Name">EquipmentUI</string>
         <int name="DisplayOrder">10</int>
@@ -11536,7 +12150,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="81">
+    <Item class="ScreenGui" referent="87">
       <Properties>
         <string name="Name">ExtractionUI</string>
         <int name="DisplayOrder">20</int>
@@ -11545,7 +12159,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="82">
+    <Item class="ScreenGui" referent="88">
       <Properties>
         <string name="Name">MainHUD</string>
         <int name="DisplayOrder">5</int>
@@ -11554,7 +12168,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="83">
+    <Item class="ScreenGui" referent="89">
       <Properties>
         <string name="Name">MapUI</string>
         <int name="DisplayOrder">10</int>
@@ -11563,7 +12177,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="84">
+    <Item class="ScreenGui" referent="90">
       <Properties>
         <string name="Name">OutpostUI</string>
         <int name="DisplayOrder">10</int>
@@ -11572,7 +12186,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="85">
+    <Item class="ScreenGui" referent="91">
       <Properties>
         <string name="Name">ProfileUI</string>
         <int name="DisplayOrder">10</int>
@@ -11581,7 +12195,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="86">
+    <Item class="ScreenGui" referent="92">
       <Properties>
         <string name="Name">ResearchUI</string>
         <int name="DisplayOrder">10</int>
@@ -11590,7 +12204,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="87">
+    <Item class="ScreenGui" referent="93">
       <Properties>
         <string name="Name">ScannerUI</string>
         <int name="DisplayOrder">6</int>
@@ -11599,7 +12213,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="88">
+    <Item class="ScreenGui" referent="94">
       <Properties>
         <string name="Name">SettingsUI</string>
         <int name="DisplayOrder">10</int>
@@ -11609,18 +12223,18 @@ return WorldState
       </Properties>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="89">
+  <Item class="StarterPlayer" referent="95">
     <Properties>
       <string name="Name">StarterPlayer</string>
       <float name="CameraMaxZoomDistance">60</float>
       <float name="CameraMinZoomDistance">6</float>
       <bool name="EnableMouseLockOption">false</bool>
     </Properties>
-    <Item class="StarterPlayerScripts" referent="90">
+    <Item class="StarterPlayerScripts" referent="96">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="LocalScript" referent="91">
+      <Item class="LocalScript" referent="97">
         <Properties>
           <string name="Name">ClientMain</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -11643,7 +12257,7 @@ App.start()
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="92">
+  <Item class="Workspace" referent="98">
     <Properties>
       <string name="Name">Workspace</string>
       <float name="Gravity">196.2</float>
@@ -11652,36 +12266,36 @@ App.start()
       <int name="StreamingMinRadius">512</int>
       <int name="StreamingTargetRadius">1024</int>
     </Properties>
-    <Item class="Folder" referent="93">
+    <Item class="Folder" referent="99">
       <Properties>
         <string name="Name">DiscoverySites</string>
       </Properties>
     </Item>
-    <Item class="Folder" referent="94">
+    <Item class="Folder" referent="100">
       <Properties>
         <string name="Name">EventLocations</string>
       </Properties>
     </Item>
-    <Item class="Folder" referent="95">
+    <Item class="Folder" referent="101">
       <Properties>
         <string name="Name">NPCs</string>
       </Properties>
     </Item>
-    <Item class="Folder" referent="96">
+    <Item class="Folder" referent="102">
       <Properties>
         <string name="Name">OutpostTemplates</string>
       </Properties>
     </Item>
-    <Item class="Folder" referent="97">
+    <Item class="Folder" referent="103">
       <Properties>
         <string name="Name">Regions</string>
       </Properties>
     </Item>
-    <Item class="Terrain" referent="98">
+    <Item class="Terrain" referent="104">
       <Properties>
         <string name="Name">Terrain</string>
       </Properties>
-      <Item class="Clouds" referent="99">
+      <Item class="Clouds" referent="105">
         <Properties>
           <string name="Name">Clouds</string>
           <Color3 name="Color">

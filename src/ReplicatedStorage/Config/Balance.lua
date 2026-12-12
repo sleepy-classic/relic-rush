@@ -5,6 +5,12 @@
 local Balance = {}
 
 Balance.StartingCash = 250
+
+-- One server holds at most this many explorers. Every one gets a personal
+-- plot; PlotService uses OutpostLayout.PlotCount for the physical ring.
+Balance.Players = {
+	max = 12,
+}
 Balance.StartingResearch = 0
 Balance.ProfileVersion = 3
 

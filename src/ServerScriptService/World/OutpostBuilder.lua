@@ -8,6 +8,7 @@ local RunService = game:GetService("RunService")
 
 local Outpost = require(ReplicatedStorage.Config.Outpost)
 local PlayerData = require(script.Parent.Parent.Services.PlayerDataService)
+local PlotService = require(script.Parent.Parent.Services.PlotService)
 local Layout = require(script.Parent.OutpostLayout)
 local BuildKit = require(script.Parent.BuildKit)
 local StationKit = require(script.Parent.StationKit)
@@ -24,11 +25,12 @@ local function p(parent, name, size, cframe, key, options)
 end
 
 function OutpostBuilder.PlotIndex(userId)
-	return Layout.PlotIndex(userId)
+	return PlotService.IndexFor(userId)
 end
 
 function OutpostBuilder.PlotCFrame(userId)
-	return Layout.PlotCFrame(userId)
+	local index = PlotService.IndexFor(userId)
+	return index and Layout.PlotCFrameAt(index) or nil
 end
 
 local function slotOffset(index)
@@ -116,7 +118,8 @@ end
 
 function OutpostBuilder.Build(player)
 	local data = PlayerData.Get(player)
-	if not data then
+	local index = PlotService.IndexFor(player.UserId)
+	if not data or not index then
 		return
 	end
 	OutpostBuilder.Clear(player)
@@ -126,7 +129,7 @@ function OutpostBuilder.Build(player)
 	model.Parent = game:GetService("Workspace").OutpostTemplates
 	plots[player.UserId] = model
 
-	local plotCFrame = OutpostBuilder.PlotCFrame(player.UserId)
+	local plotCFrame = Layout.PlotCFrameAt(index)
 	buildPlatform(model, plotCFrame, player.DisplayName)
 
 	local index = 0
@@ -159,6 +162,9 @@ function OutpostBuilder.Refresh(player, stationId)
 	if not def then
 		return
 	end
+	if not PlotService.IsOwner(player, PlotService.IndexFor(player.UserId)) then
+		return
+	end
 	local slot = 1
 	for index, id in ipairs(Outpost.order) do
 		if id == stationId then
@@ -170,7 +176,7 @@ function OutpostBuilder.Refresh(player, stationId)
 		existing:Destroy()
 	end
 	local level = data.outpost.stations[stationId] or 1
-	buildStation(model, def, level, slot, OutpostBuilder.PlotCFrame(player.UserId))
+	buildStation(model, def, level, slot, Layout.PlotCFrameAt(PlotService.IndexFor(player.UserId)))
 end
 
 function OutpostBuilder.Clear(player)
