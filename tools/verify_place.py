@@ -2,14 +2,17 @@
 """Checks the built place file the way the owner asked:
 - every script has a non-empty Source
 - the required services and folders exist
+- every require in the built tree resolves to a real ModuleScript
+- the client and server entry points load a complete require graph
 - the file is over 100 KB
 Exit code 1 on any failure."""
 import os
+import re
 import sys
 import xml.etree.ElementTree as ET
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-PLACE = os.path.join(ROOT, "RelicRush.rbxlx")
+PLACE = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.join(ROOT, "RelicRush.rbxlx")
 
 REQUIRED_SERVICES = {
     "Workspace",
@@ -24,6 +27,9 @@ REQUIRED_PATHS = [
     "ReplicatedStorage/Config",
     "ReplicatedStorage/DataDefinitions",
     "ReplicatedStorage/UIAssets",
+    "ReplicatedStorage/Client",
+    "ReplicatedStorage/Client/Controllers",
+    "ReplicatedStorage/Client/Controllers/App",
     "ReplicatedStorage/Remotes",
     "ReplicatedStorage/Remotes/Request",
     "ReplicatedStorage/Remotes/Push",
@@ -31,7 +37,6 @@ REQUIRED_PATHS = [
     "ServerScriptService/Services",
     "ServerScriptService/World",
     "StarterPlayer/StarterPlayerScripts/ClientMain",
-    "StarterPlayer/StarterPlayerScripts/Controllers",
     "Workspace/Regions",
     "Workspace/DiscoverySites",
     "Workspace/OutpostTemplates",
@@ -50,12 +55,155 @@ REQUIRED_PATHS = [
     "StarterGui/SettingsUI",
 ]
 
+ENTRY_POINTS = [
+    "StarterPlayer/StarterPlayerScripts/ClientMain",
+    "ServerScriptService/Main",
+]
+
+REQUIRE = re.compile(r"require\(\s*([^()]+?)\s*\)")
+ASSIGN = re.compile(r"local\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([^\n]+)")
+SIMPLE_CHAIN = re.compile(r"^[A-Za-z_][A-Za-z0-9_\.]*$")
+GET_SERVICE = re.compile(r'^game:GetService\("([A-Za-z0-9_]+)"\)(?:\.([A-Za-z0-9_\.]+))?$')
+
+
+def property_value(item, key):
+    for child in item.findall("./Properties/*"):
+        if child.get("name") == key:
+            return child.text
+    return None
+
 
 def source_text(item):
-    for child in item.findall("./Properties/*"):
-        if child.get("name") == "Source":
-            return child.text or ""
-    return None
+    return property_value(item, "Source")
+
+
+def build_tree(root):
+    tree = {}
+
+    def walk(item, prefix):
+        name = property_value(item, "Name") or "?"
+        path = (prefix + "/" + name) if prefix else name
+        tree[path] = {"class": item.get("class"), "source": source_text(item) or ""}
+        for child in item.findall("./Item"):
+            walk(child, path)
+
+    for item in root.findall("./Item"):
+        walk(item, "")
+    return tree
+
+
+def segments_of(expr):
+    expr = expr.strip()
+    match = GET_SERVICE.match(expr)
+    if match:
+        segments = [match.group(1)]
+        if match.group(2):
+            segments.extend(match.group(2).split("."))
+        return segments
+    if not SIMPLE_CHAIN.match(expr):
+        return None
+    return expr.split(".")
+
+
+def resolve(segments, script_path, aliases, top_level):
+    """Resolve a chain that starts at script, an alias or a service."""
+    if not segments:
+        return None
+    first = segments[0]
+    if first == "script":
+        full = script_path.split("/")
+        rest = segments[1:]
+    elif first in aliases:
+        if aliases[first] is None:
+            return None
+        full = aliases[first].split("/")
+        rest = segments[1:]
+    elif first in top_level:
+        full = [first]
+        rest = segments[1:]
+    else:
+        return None
+    for segment in rest:
+        if segment == "Parent":
+            if not full:
+                return None
+            full = full[:-1]
+        else:
+            full = full + [segment]
+    return "/".join(full)
+
+
+def build_aliases(path, source, tree, top_level):
+    aliases = {}
+    for _ in range(4):
+        changed = False
+        for match in ASSIGN.finditer(source):
+            name, expr = match.group(1), match.group(2).strip()
+            if name in aliases:
+                continue
+            segments = segments_of(expr)
+            if not segments:
+                continue
+            target = resolve(segments, path, aliases, top_level)
+            if target and target in tree:
+                aliases[name] = target
+                changed = True
+        if not changed:
+            break
+    return aliases
+
+
+def graph_requires(path, tree, failures, top_level):
+    source = tree[path]["source"]
+    aliases = build_aliases(path, source, tree, top_level)
+    targets = []
+    for match in REQUIRE.finditer(source):
+        expr = match.group(1).strip()
+        segments = segments_of(expr)
+        if not segments:
+            failures.append("%s has a dynamic require: %s" % (path, expr))
+            continue
+        target = resolve(segments, path, aliases, top_level)
+        if not target or target not in tree:
+            failures.append("%s requires a missing instance: %s" % (path, expr))
+            continue
+        if tree[target]["class"] != "ModuleScript":
+            failures.append("%s requires %s, which is a %s not a ModuleScript" % (path, target, tree[target]["class"]))
+            continue
+        targets.append(target)
+    return targets
+
+
+def walk_require_graph(tree, failures):
+    top_level = {path.split("/")[0] for path in tree}
+    checked = set()
+    requires = 0
+    queue = [entry for entry in ENTRY_POINTS if entry in tree]
+    for entry in ENTRY_POINTS:
+        if entry not in tree:
+            failures.append("missing entry point: " + entry)
+    while queue:
+        path = queue.pop()
+        if path in checked:
+            continue
+        checked.add(path)
+        if tree[path]["class"] not in ("ModuleScript", "Script", "LocalScript"):
+            continue
+        targets = graph_requires(path, tree, failures, top_level)
+        requires += len(targets)
+        for target in targets:
+            if target not in checked:
+                queue.append(target)
+
+    # Also check modules that no entry reaches, so a dead file cannot carry a
+    # broken require into the place unnoticed.
+    for path, info in tree.items():
+        if path in checked:
+            continue
+        if info["class"] in ("ModuleScript", "Script", "LocalScript"):
+            checked.add(path)
+            requires += len(graph_requires(path, tree, failures, top_level))
+    return checked, requires
 
 
 def main():
@@ -77,55 +225,46 @@ def main():
 
     services = {}
     for item in root.findall("./Item"):
-        for child in item.findall("./Properties/*"):
-            if child.get("name") == "Name":
-                services[child.text] = item
+        name = property_value(item, "Name")
+        services[name] = item
     missing = REQUIRED_SERVICES - set(services)
     if missing:
         failures.append("missing services: %s" % ", ".join(sorted(missing)))
     else:
         print("services: %s" % ", ".join(sorted(REQUIRED_SERVICES)))
 
+    tree = build_tree(root)
     scripts = []
     empties = []
-    for item in root.iter("Item"):
-        if item.get("class") in ("Script", "LocalScript", "ModuleScript"):
-            name = "?"
-            for child in item.findall("./Properties/*"):
-                if child.get("name") == "Name":
-                    name = child.text
-            text = source_text(item)
-            if text is None or len(text.strip()) == 0:
-                empties.append(name)
-            scripts.append((name, len(text or "")))
+    for path, info in tree.items():
+        if info["class"] in ("Script", "LocalScript", "ModuleScript"):
+            if len(info["source"].strip()) == 0:
+                empties.append(path)
+            scripts.append(path)
     print("scripts: %d (Script/LocalScript/ModuleScript)" % len(scripts))
     if empties:
-        failures.append("scripts with empty Source: %s" % ", ".join(empties))
+        failures.append("scripts with empty Source: %s" % ", ".join(sorted(empties)))
 
-    # Build the instance path map and confirm the required folders.
-    def walk(item, prefix):
-        name = None
-        for child in item.findall("./Properties/*"):
-            if child.get("name") == "Name":
-                name = child.text
-        path = (prefix + "/" + name) if prefix else name
-        paths.add(path)
-        for child in item.findall("./Item"):
-            walk(child, path)
-
-    paths = set()
-    for item in root.findall("./Item"):
-        walk(item, "")
     for required in REQUIRED_PATHS:
-        if required not in paths:
+        if required not in tree:
             failures.append("missing instance path: " + required)
     print("instance paths checked: %d" % len(REQUIRED_PATHS))
+
+    # The client must not depend on a folder under StarterPlayerScripts.
+    client_main = tree.get("StarterPlayer/StarterPlayerScripts/ClientMain", {}).get("source", "")
+    if "ReplicatedStorage.Client.Controllers" not in client_main:
+        failures.append("ClientMain does not load ReplicatedStorage.Client.Controllers")
+    if "script.Parent.Controllers" in client_main:
+        failures.append("ClientMain still requires a folder under StarterPlayerScripts")
+
+    checked, requires = walk_require_graph(tree, failures)
+    print("require graph: %d modules, %d resolved requires" % (len(checked), requires))
 
     if failures:
         for failure in failures:
             print("FAIL: " + failure)
         return 1
-    print("PLACE OK: %d scripts, %.1f KB, all services and folders present" % (len(scripts), size / 1024))
+    print("PLACE OK: %d scripts, %.1f KB, require graph complete" % (len(scripts), size / 1024))
     return 0
 
 

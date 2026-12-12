@@ -9,6 +9,10 @@
       "Config": { "$path": "src/ReplicatedStorage/Config" },
       "DataDefinitions": { "$path": "src/ReplicatedStorage/DataDefinitions" },
       "UIAssets": { "$path": "src/ReplicatedStorage/UIAssets" },
+      "Client": {
+        "$className": "Folder",
+        "Controllers": { "$path": "src/StarterPlayer/StarterPlayerScripts/Controllers" }
+      },
       "Remotes": {
         "$className": "Folder",
         "Request": { "$className": "RemoteFunction" },
@@ -32,8 +36,7 @@
       },
       "StarterPlayerScripts": {
         "$className": "StarterPlayerScripts",
-        "ClientMain": { "$path": "src/StarterPlayer/StarterPlayerScripts/ClientMain.client.lua" },
-        "Controllers": { "$path": "src/StarterPlayer/StarterPlayerScripts/Controllers" }
+        "ClientMain": { "$path": "src/StarterPlayer/StarterPlayerScripts/ClientMain.client.lua" }
       }
     },
 

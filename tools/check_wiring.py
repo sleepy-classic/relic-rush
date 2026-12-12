@@ -5,12 +5,52 @@
 - every service with Start() is started from Main
 - the milestone stubs stay unwired
 Exit 1 on any problem."""
+import json
 import os
 import re
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "src")
+
+# Instance paths come from the Rojo project, not from the disk layout: the same
+# directory can be mapped somewhere else (Controllers live in ReplicatedStorage).
+with open(os.path.join(ROOT, "default.project.json"), "r", encoding="utf-8") as handle:
+    PROJECT = json.load(handle)
+DISK_MAPPINGS = []
+
+
+def collect_mappings(node, prefix):
+    for name, child in node.items():
+        if name.startswith("$") or not isinstance(child, dict):
+            continue
+        instance = (prefix + "/" + name) if prefix else name
+        if "$path" in child:
+            disk = os.path.normpath(os.path.join(ROOT, child["$path"]))
+            DISK_MAPPINGS.append((disk, instance))
+            if os.path.isdir(disk):
+                continue
+        collect_mappings(child, instance)
+
+
+collect_mappings(PROJECT["tree"], "")
+
+
+def instance_of(full):
+    normalized = os.path.normpath(full)
+    best = None
+    for disk, instance in DISK_MAPPINGS:
+        if normalized == disk:
+            return instance
+        if normalized.startswith(disk + os.sep):
+            if best is None or len(disk) > len(best[0]):
+                best = (disk, instance)
+    if not best:
+        return None
+    rest = os.path.relpath(normalized, best[0]).replace(os.sep, "/")
+    rest = re.sub(r"\.(client\.lua|server\.lua|lua)$", "", rest)
+    return best[1] + "/" + rest
+
 
 MODULES = {}
 FOLDERS = set()
@@ -19,14 +59,21 @@ for base, _, files in os.walk(SRC):
         if not name.endswith(".lua"):
             continue
         full = os.path.join(base, name)
-        rel = os.path.relpath(full, SRC).replace(os.sep, "/")
-        parts = rel.split("/")
-        parts[-1] = re.sub(r"\.(client\.lua|server\.lua|lua)$", "", parts[-1])
-        MODULES["/".join(parts)] = full
+        instance = instance_of(full)
+        if not instance:
+            continue
+        MODULES[instance] = full
+        parts = instance.split("/")
+        for index in range(1, len(parts)):
+            FOLDERS.add("/".join(parts[:index]))
+for disk, instance in DISK_MAPPINGS:
+    if os.path.isdir(disk):
+        FOLDERS.add(instance)
+        parts = instance.split("/")
         for index in range(1, len(parts)):
             FOLDERS.add("/".join(parts[:index]))
 
-MODULE_PATHS = set(MODULES.keys()) | FOLDERS | {"ReplicatedStorage", "ServerScriptService", "StarterPlayer"}
+MODULE_PATHS = set(MODULES.keys()) | FOLDERS | {"ReplicatedStorage", "ServerScriptService", "StarterPlayer", "Workspace", "StarterGui"}
 failures = []
 
 
@@ -117,6 +164,9 @@ def check_requires():
 
 def check_actions():
     main_path = "ServerScriptService/Main"
+    if main_path not in MODULES:
+        failures.append("no server entry point in the Rojo tree")
+        return
     main_source = open(MODULES[main_path], "r", encoding="utf-8").read()
     actions = set(re.findall(r"^\t([A-Za-z]+) = function\(player", main_source, re.M))
     if not actions:
@@ -124,7 +174,7 @@ def check_actions():
     client_source = "\n".join(
         open(full, "r", encoding="utf-8").read()
         for path, full in sorted(MODULES.items())
-        if path.startswith("StarterPlayer")
+        if path.startswith("StarterPlayer") or path.startswith("ReplicatedStorage/Client")
     )
     client_calls = set(re.findall(r'request\("([A-Za-z]+)"', client_source))
     missing = client_calls - actions
@@ -175,7 +225,7 @@ def check_stubs():
     client_source = "\n".join(
         open(full, "r", encoding="utf-8").read()
         for path, full in sorted(MODULES.items())
-        if path.startswith("StarterPlayer")
+        if path.startswith("StarterPlayer") or path.startswith("ReplicatedStorage/Client")
     )
     for stub in stubs:
         if re.search(r"return %s\." % stub, main_source):

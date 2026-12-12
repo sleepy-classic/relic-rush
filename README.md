@@ -31,12 +31,13 @@ Rojo **7.4.4** (pinned). Luau **0.679** for the logic tests.
 
 - `src/ReplicatedStorage/{Shared,Config,DataDefinitions,UIAssets}` + `Remotes` (Request RemoteFunction, Push RemoteEvent)
 - `src/ServerScriptService/Main.server.lua`, `Services/`, `World/`
-- `src/StarterPlayer/StarterPlayerScripts/ClientMain.client.lua` and `Controllers/`
+- `src/StarterPlayer/StarterPlayerScripts/ClientMain.client.lua`, plus `Controllers/` mapped into
+  `ReplicatedStorage/Client/Controllers` so every built place carries the controller tree
 - `StarterGui` with the eleven ScreenGuis (`MainHUD`, `MapUI`, `ScannerUI`, `ExtractionUI`, `CatalogueUI`, `EquipmentUI`, `ResearchUI`, `OutpostUI`, `ContractUI`, `ProfileUI`, `SettingsUI`)
 - `Workspace` with `Regions`, `DiscoverySites`, `OutpostTemplates`, `NPCs`, `EventLocations`, StreamingEnabled
 - `Lighting` with Atmosphere, Bloom and ColorCorrection
 
-Built place: `RelicRush.rbxlx`, **363,684 bytes (355.2 KB)**, **53 scripts** (51 ModuleScripts,
+Built place: `RelicRush.rbxlx`, **364,466 bytes (355.9 KB)**, **53 scripts** (51 ModuleScripts,
 1 Script, 1 LocalScript). A rebuild from the committed sources produces a byte-identical file.
 
 Open it in Studio with **File → Open from File**, or use `./tools/rojo serve` with the Rojo plugin.
@@ -76,8 +77,9 @@ python3 tools/check_wiring.py     # requires resolve, actions have handlers, stu
 
 Last run (2026-12-12):
 
-- `verify_place.py`: **PLACE OK** - 53 scripts, none with an empty Source, all six services, all 28
-  required instance paths, 355.2 KB.
+- `verify_place.py`: **PLACE OK** - 53 scripts, none with an empty Source, all six services, all 30
+  required instance paths, 355.9 KB. It also walks the require graph from `ClientMain` and
+  `Main.server` over the built XML and fails on any missing folder, module or dynamic require.
 - `generated_tests.luau`: **2756 checks, 0 failures.** Covers catalogue counts and uniqueness, family
   and rarity coverage, every region pool (10+ relics, 6+ families, a candidate for every published
   tier at every site type), odds summing to 10000 with rarer tiers growing by depth, rarity
@@ -125,7 +127,7 @@ src/ServerScriptService/Services  Security, PlayerData, Scanner, Extraction, Rel
                                   Gravity, Prestige*, Event*, Leaderboard*, Purchase*
 src/ServerScriptService/World     WorldState, MeadowlandsBuilder, RegionBuilder, TravelHub,
                                   SiteBuilder, OutpostBuilder
-src/StarterPlayer/.../Controllers App, HUD, Scanner, Extraction, Panels
+src/StarterPlayer/.../Controllers App, HUD, Scanner, Extraction, Panels (mapped to ReplicatedStorage)
 tools/                            install_rojo.sh, verify_place.py, make_tests.py, check_wiring.py
 ```
 
