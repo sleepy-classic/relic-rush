@@ -37,6 +37,8 @@ REQUIRED_PATHS = [
     "ServerScriptService/Services",
     "ServerScriptService/World",
     "StarterPlayer/StarterPlayerScripts/ClientMain",
+    "Workspace/Terrain",
+    "Workspace/Terrain/Clouds",
     "Workspace/Regions",
     "Workspace/DiscoverySites",
     "Workspace/OutpostTemplates",
@@ -256,6 +258,46 @@ def main():
         failures.append("ClientMain does not load ReplicatedStorage.Client.Controllers")
     if "script.Parent.Controllers" in client_main:
         failures.append("ClientMain still requires a folder under StarterPlayerScripts")
+
+    # Client screens: every ScreenGui the client builds must exist in StarterGui
+    # for its layout, and the module that creates it must be in the place.
+    gui_names = [path.split("/")[-1] for path in REQUIRED_PATHS if path.startswith("StarterGui/")]
+    client_sources = {
+        path: info["source"]
+        for path, info in tree.items()
+        if path.startswith("StarterPlayer/") or path.startswith("ReplicatedStorage/Client/")
+    }
+    created = set()
+    for source in client_sources.values():
+        created.update(re.findall(r'ensureGui\("([A-Za-z0-9_]+)"', source))
+    # Panels.init loops its renderer table and calls ensureGui(name) for each
+    # entry, so a renderer key also proves the ScreenGui gets created.
+    panels_source = tree.get("ReplicatedStorage/Client/Controllers/Panels", {}).get("source", "")
+    for name in gui_names:
+        if "StarterGui/" + name not in tree:
+            failures.append("missing ScreenGui in StarterGui: " + name)
+        listed = re.search(r"\b%s\s*=\s*\{" % re.escape(name), panels_source) is not None
+        if name not in created and not listed:
+            failures.append("no client module creates PlayerGui.%s" % name)
+
+    hud_path = "ReplicatedStorage/Client/Controllers/HUD"
+    hud_source = tree.get(hud_path, {}).get("source", "")
+    if not hud_source:
+        failures.append("HUD module is missing from the built place: " + hud_path)
+    elif 'ensureGui("MainHUD"' not in hud_source:
+        failures.append("HUD module does not create MainHUD")
+
+    # A bare WaitForChild for a ScreenGui can hang forever. Require a timeout.
+    for path, source in client_sources.items():
+        for name in re.findall(r'WaitForChild\("([^"]+)"\)', source):
+            if name in gui_names:
+                failures.append("%s waits for %s with no timeout" % (path, name))
+
+    # Clouds must sit under Terrain, or Roblox ignores them.
+    clouds = [(path, info) for path, info in tree.items() if info["class"] == "Clouds"]
+    for path, _ in clouds:
+        if not path.startswith("Workspace/Terrain/"):
+            failures.append("Clouds instance is not under Workspace.Terrain: " + path)
 
     checked, requires = walk_require_graph(tree, failures)
     print("require graph: %d modules, %d resolved requires" % (len(checked), requires))

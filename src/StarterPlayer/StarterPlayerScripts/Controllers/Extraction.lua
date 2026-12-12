@@ -288,7 +288,7 @@ end
 
 function Extraction.init(app)
 	appRef = app
-	gui = app.playerGui:WaitForChild("ExtractionUI")
+	gui = app.ensureGui("ExtractionUI", 20, "Extraction")
 	gui.Enabled = false
 	pcall(function()
 		gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets

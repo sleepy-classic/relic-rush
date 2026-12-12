@@ -1158,7 +1158,7 @@ local RENDERERS = {
 function Panels.init(app)
 	appRef = app
 	for name, def in pairs(RENDERERS) do
-		local gui = app.playerGui:WaitForChild(name)
+		local gui = app.ensureGui(name, 10, "Panels")
 		local modal = UIBuild.modal(gui, def.title, def.subtitle)
 		local panel = { gui = gui, modal = modal, render = def.render }
 		panels[name] = panel

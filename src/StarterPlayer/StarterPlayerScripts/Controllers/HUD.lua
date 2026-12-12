@@ -131,7 +131,7 @@ function HUD.init(app)
 	appRef = app
 	app.ui.toast = HUD.toast
 
-	local gui = app.playerGui:WaitForChild("MainHUD")
+	local gui = app.ensureGui("MainHUD", 5, "HUD")
 	gui.Enabled = true
 	pcall(function()
 		gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets

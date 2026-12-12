@@ -96,6 +96,17 @@
         "StreamingTargetRadius": 1024,
         "Gravity": 196.2
       },
+      "Terrain": {
+        "$className": "Terrain",
+        "Clouds": {
+          "$className": "Clouds",
+          "$properties": {
+            "Cover": 0.45,
+            "Density": 0.4,
+            "Color": [1, 0.97, 0.92]
+          }
+        }
+      },
       "Regions": { "$className": "Folder" },
       "DiscoverySites": { "$className": "Folder" },
       "OutpostTemplates": { "$className": "Folder" },
@@ -140,14 +151,6 @@
           "SkyboxUp": "rbxasset://textures/sky/sky512_up.tex",
           "SunAngularSize": 18,
           "MoonAngularSize": 12
-        }
-      },
-      "Clouds": {
-        "$className": "Clouds",
-        "$properties": {
-          "Cover": 0.45,
-          "Density": 0.4,
-          "Color": [1, 0.97, 0.92]
         }
       },
       "Bloom": {

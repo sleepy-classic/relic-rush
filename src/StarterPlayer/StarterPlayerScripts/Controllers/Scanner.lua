@@ -95,7 +95,7 @@ end
 
 function Scanner.init(app)
 	appRef = app
-	local gui = app.playerGui:WaitForChild("ScannerUI")
+	local gui = app.ensureGui("ScannerUI", 6, "Scanner")
 	gui.Enabled = true
 	pcall(function()
 		gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets

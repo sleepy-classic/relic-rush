@@ -24,9 +24,37 @@ local App = {
 App.ui = {}
 
 local function playerGui()
-	return App.player:WaitForChild("PlayerGui")
+	local gui = App.player:WaitForChild("PlayerGui", 5)
+	if not gui then
+		error("[RelicRush] App: PlayerGui did not appear within 5s.", 0)
+	end
+	return gui
 end
 App.playerGui = playerGui()
+
+-- Return a ScreenGui in PlayerGui. The copy from StarterGui is used when it
+-- arrives; if it never does, the client creates the ScreenGui so the UI still
+-- loads. A missing screen is a loud error, not an endless wait.
+function App.ensureGui(name, order, owner, timeout)
+	local gui = App.playerGui and App.playerGui:WaitForChild(name, timeout or 2)
+	if gui then
+		if not gui:IsA("ScreenGui") then
+			error(string.format("[RelicRush] %s: PlayerGui.%s exists but is a %s, not a ScreenGui.", owner or "App", name, gui.ClassName), 0)
+		end
+		return gui
+	end
+	if not App.playerGui then
+		error(string.format("[RelicRush] %s: PlayerGui is missing, so %s cannot be created.", owner or "App", name), 0)
+	end
+	local created = Instance.new("ScreenGui")
+	created.Name = name
+	created.ResetOnSpawn = false
+	created.IgnoreGuiInset = true
+	created.DisplayOrder = order or 10
+	created.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	created.Parent = App.playerGui
+	return created
+end
 
 function App.request(action, payload, silent)
 	if App.pending[action] then

@@ -49,19 +49,7 @@
         <float name="Threshold">1.2</float>
       </Properties>
     </Item>
-    <Item class="Clouds" referent="3">
-      <Properties>
-        <string name="Name">Clouds</string>
-        <Color3 name="Color">
-          <R>1</R>
-          <G>0.97</G>
-          <B>0.92</B>
-        </Color3>
-        <float name="Cover">0.45</float>
-        <float name="Density">0.4</float>
-      </Properties>
-    </Item>
-    <Item class="ColorCorrectionEffect" referent="4">
+    <Item class="ColorCorrectionEffect" referent="3">
       <Properties>
         <string name="Name">ColorCorrection</string>
         <float name="Brightness">0</float>
@@ -74,7 +62,7 @@
         </Color3>
       </Properties>
     </Item>
-    <Item class="Sky" referent="5">
+    <Item class="Sky" referent="4">
       <Properties>
         <string name="Name">Sky</string>
         <float name="MoonAngularSize">12</float>
@@ -100,19 +88,19 @@
       </Properties>
     </Item>
   </Item>
-  <Item class="ReplicatedStorage" referent="6">
+  <Item class="ReplicatedStorage" referent="5">
     <Properties>
       <string name="Name">ReplicatedStorage</string>
     </Properties>
-    <Item class="Folder" referent="7">
+    <Item class="Folder" referent="6">
       <Properties>
         <string name="Name">Client</string>
       </Properties>
-      <Item class="Folder" referent="8">
+      <Item class="Folder" referent="7">
         <Properties>
           <string name="Name">Controllers</string>
         </Properties>
-        <Item class="ModuleScript" referent="9">
+        <Item class="ModuleScript" referent="8">
           <Properties>
             <string name="Name">App</string>
             <string name="Source"><![CDATA[--!nocheck
@@ -141,9 +129,37 @@ local App = {
 App.ui = {}
 
 local function playerGui()
-	return App.player:WaitForChild("PlayerGui")
+	local gui = App.player:WaitForChild("PlayerGui", 5)
+	if not gui then
+		error("[RelicRush] App: PlayerGui did not appear within 5s.", 0)
+	end
+	return gui
 end
 App.playerGui = playerGui()
+
+-- Return a ScreenGui in PlayerGui. The copy from StarterGui is used when it
+-- arrives; if it never does, the client creates the ScreenGui so the UI still
+-- loads. A missing screen is a loud error, not an endless wait.
+function App.ensureGui(name, order, owner, timeout)
+	local gui = App.playerGui and App.playerGui:WaitForChild(name, timeout or 2)
+	if gui then
+		if not gui:IsA("ScreenGui") then
+			error(string.format("[RelicRush] %s: PlayerGui.%s exists but is a %s, not a ScreenGui.", owner or "App", name, gui.ClassName), 0)
+		end
+		return gui
+	end
+	if not App.playerGui then
+		error(string.format("[RelicRush] %s: PlayerGui is missing, so %s cannot be created.", owner or "App", name), 0)
+	end
+	local created = Instance.new("ScreenGui")
+	created.Name = name
+	created.ResetOnSpawn = false
+	created.IgnoreGuiInset = true
+	created.DisplayOrder = order or 10
+	created.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	created.Parent = App.playerGui
+	return created
+end
 
 function App.request(action, payload, silent)
 	if App.pending[action] then
@@ -330,7 +346,7 @@ return App
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="10">
+        <Item class="ModuleScript" referent="9">
           <Properties>
             <string name="Name">Extraction</string>
             <string name="Source"><![CDATA[--!nocheck
@@ -623,7 +639,7 @@ end
 
 function Extraction.init(app)
 	appRef = app
-	gui = app.playerGui:WaitForChild("ExtractionUI")
+	gui = app.ensureGui("ExtractionUI", 20, "Extraction")
 	gui.Enabled = false
 	pcall(function()
 		gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
@@ -1027,7 +1043,7 @@ return Extraction
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="11">
+        <Item class="ModuleScript" referent="10">
           <Properties>
             <string name="Name">HUD</string>
             <string name="Source"><![CDATA[--!nocheck
@@ -1163,7 +1179,7 @@ function HUD.init(app)
 	appRef = app
 	app.ui.toast = HUD.toast
 
-	local gui = app.playerGui:WaitForChild("MainHUD")
+	local gui = app.ensureGui("MainHUD", 5, "HUD")
 	gui.Enabled = true
 	pcall(function()
 		gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
@@ -1376,7 +1392,7 @@ return HUD
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="12">
+        <Item class="ModuleScript" referent="11">
           <Properties>
             <string name="Name">Panels</string>
             <string name="Source"><![CDATA[--!nocheck
@@ -2539,7 +2555,7 @@ local RENDERERS = {
 function Panels.init(app)
 	appRef = app
 	for name, def in pairs(RENDERERS) do
-		local gui = app.playerGui:WaitForChild(name)
+		local gui = app.ensureGui(name, 10, "Panels")
 		local modal = UIBuild.modal(gui, def.title, def.subtitle)
 		local panel = { gui = gui, modal = modal, render = def.render }
 		panels[name] = panel
@@ -2554,7 +2570,7 @@ return Panels
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="13">
+        <Item class="ModuleScript" referent="12">
           <Properties>
             <string name="Name">Scanner</string>
             <string name="Source"><![CDATA[--!nocheck
@@ -2654,7 +2670,7 @@ end
 
 function Scanner.init(app)
 	appRef = app
-	local gui = app.playerGui:WaitForChild("ScannerUI")
+	local gui = app.ensureGui("ScannerUI", 6, "Scanner")
 	gui.Enabled = true
 	pcall(function()
 		gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
@@ -2908,7 +2924,7 @@ return Scanner
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="14">
+        <Item class="ModuleScript" referent="13">
           <Properties>
             <string name="Name">WorldLabels</string>
             <string name="Source"><![CDATA[--!nocheck
@@ -3119,11 +3135,11 @@ return WorldLabels
         </Item>
       </Item>
     </Item>
-    <Item class="Folder" referent="15">
+    <Item class="Folder" referent="14">
       <Properties>
         <string name="Name">Config</string>
       </Properties>
-      <Item class="ModuleScript" referent="16">
+      <Item class="ModuleScript" referent="15">
         <Properties>
           <string name="Name">Balance</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -3255,7 +3271,7 @@ return Balance
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="17">
+      <Item class="ModuleScript" referent="16">
         <Properties>
           <string name="Name">Contracts</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -3523,7 +3539,7 @@ return Contracts
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="18">
+      <Item class="ModuleScript" referent="17">
         <Properties>
           <string name="Name">Equipment</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -3728,7 +3744,7 @@ return Equipment
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="19">
+      <Item class="ModuleScript" referent="18">
         <Properties>
           <string name="Name">Outpost</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -3857,7 +3873,7 @@ return Outpost
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="20">
+      <Item class="ModuleScript" referent="19">
         <Properties>
           <string name="Name">Regions</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -4133,7 +4149,7 @@ return Regions
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="21">
+      <Item class="ModuleScript" referent="20">
         <Properties>
           <string name="Name">Research</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -4245,7 +4261,7 @@ return Research
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="22">
+      <Item class="ModuleScript" referent="21">
         <Properties>
           <string name="Name">Tutorial</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -4307,11 +4323,11 @@ return Tutorial
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="23">
+    <Item class="Folder" referent="22">
       <Properties>
         <string name="Name">DataDefinitions</string>
       </Properties>
-      <Item class="ModuleScript" referent="24">
+      <Item class="ModuleScript" referent="23">
         <Properties>
           <string name="Name">Families</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -4405,7 +4421,7 @@ return Families
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="25">
+      <Item class="ModuleScript" referent="24">
         <Properties>
           <string name="Name">Rarities</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -4541,7 +4557,7 @@ return Rarities
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="26">
+      <Item class="ModuleScript" referent="25">
         <Properties>
           <string name="Name">Relics</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -4829,7 +4845,7 @@ return Relics
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="27">
+      <Item class="ModuleScript" referent="26">
         <Properties>
           <string name="Name">SiteTypes</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -4929,26 +4945,26 @@ return SiteTypes
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="28">
+    <Item class="Folder" referent="27">
       <Properties>
         <string name="Name">Remotes</string>
       </Properties>
-      <Item class="RemoteEvent" referent="29">
+      <Item class="RemoteEvent" referent="28">
         <Properties>
           <string name="Name">Push</string>
         </Properties>
       </Item>
-      <Item class="RemoteFunction" referent="30">
+      <Item class="RemoteFunction" referent="29">
         <Properties>
           <string name="Name">Request</string>
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="31">
+    <Item class="Folder" referent="30">
       <Properties>
         <string name="Name">Shared</string>
       </Properties>
-      <Item class="ModuleScript" referent="32">
+      <Item class="ModuleScript" referent="31">
         <Properties>
           <string name="Name">Coolant</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5006,7 +5022,7 @@ return Coolant
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="33">
+      <Item class="ModuleScript" referent="32">
         <Properties>
           <string name="Name">Net</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5025,7 +5041,7 @@ return {
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="34">
+      <Item class="ModuleScript" referent="33">
         <Properties>
           <string name="Name">RegionPlanner</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5263,7 +5279,7 @@ return RegionPlanner
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="35">
+      <Item class="ModuleScript" referent="34">
         <Properties>
           <string name="Name">RegionProgress</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5332,7 +5348,7 @@ return RegionProgress
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="36">
+      <Item class="ModuleScript" referent="35">
         <Properties>
           <string name="Name">RelicRoll</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5416,7 +5432,7 @@ return RelicRoll
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="37">
+      <Item class="ModuleScript" referent="36">
         <Properties>
           <string name="Name">Signal</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5464,7 +5480,7 @@ return Signal
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="38">
+      <Item class="ModuleScript" referent="37">
         <Properties>
           <string name="Name">Stats</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5587,7 +5603,7 @@ return Stats
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="39">
+      <Item class="ModuleScript" referent="38">
         <Properties>
           <string name="Name">Theme</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5670,7 +5686,7 @@ return Theme
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="40">
+      <Item class="ModuleScript" referent="39">
         <Properties>
           <string name="Name">Util</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5818,7 +5834,7 @@ return Util
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="41">
+      <Item class="ModuleScript" referent="40">
         <Properties>
           <string name="Name">Valuation</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5886,7 +5902,7 @@ return Valuation
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="42">
+      <Item class="ModuleScript" referent="41">
         <Properties>
           <string name="Name">Weather</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5937,11 +5953,11 @@ return Weather
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="43">
+    <Item class="Folder" referent="42">
       <Properties>
         <string name="Name">UIAssets</string>
       </Properties>
-      <Item class="ModuleScript" referent="44">
+      <Item class="ModuleScript" referent="43">
         <Properties>
           <string name="Name">UIBuild</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6309,11 +6325,11 @@ return UIBuild
       </Item>
     </Item>
   </Item>
-  <Item class="ServerScriptService" referent="45">
+  <Item class="ServerScriptService" referent="44">
     <Properties>
       <string name="Name">ServerScriptService</string>
     </Properties>
-    <Item class="Script" referent="46">
+    <Item class="Script" referent="45">
       <Properties>
         <string name="Name">Main</string>
         <token name="RunContext">0</token>
@@ -6525,11 +6541,11 @@ print("[RelicRush] server ready: six regions built, 15 services online.")
 ]]></string>
       </Properties>
     </Item>
-    <Item class="Folder" referent="47">
+    <Item class="Folder" referent="46">
       <Properties>
         <string name="Name">Services</string>
       </Properties>
-      <Item class="ModuleScript" referent="48">
+      <Item class="ModuleScript" referent="47">
         <Properties>
           <string name="Name">ContractService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6773,7 +6789,7 @@ return ContractService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="49">
+      <Item class="ModuleScript" referent="48">
         <Properties>
           <string name="Name">EconomyService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6976,7 +6992,7 @@ return EconomyService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="50">
+      <Item class="ModuleScript" referent="49">
         <Properties>
           <string name="Name">EquipmentService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7054,7 +7070,7 @@ return EquipmentService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="51">
+      <Item class="ModuleScript" referent="50">
         <Properties>
           <string name="Name">EventService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7085,7 +7101,7 @@ return EventService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="52">
+      <Item class="ModuleScript" referent="51">
         <Properties>
           <string name="Name">ExtractionService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7442,7 +7458,7 @@ return ExtractionService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="53">
+      <Item class="ModuleScript" referent="52">
         <Properties>
           <string name="Name">GravityService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7523,7 +7539,7 @@ return GravityService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="54">
+      <Item class="ModuleScript" referent="53">
         <Properties>
           <string name="Name">LeaderboardService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7546,7 +7562,7 @@ return LeaderboardService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="55">
+      <Item class="ModuleScript" referent="54">
         <Properties>
           <string name="Name">OutpostService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7600,7 +7616,7 @@ return OutpostService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="56">
+      <Item class="ModuleScript" referent="55">
         <Properties>
           <string name="Name">PlayerDataService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8184,7 +8200,7 @@ return PlayerData
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="57">
+      <Item class="ModuleScript" referent="56">
         <Properties>
           <string name="Name">PrestigeService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8212,7 +8228,7 @@ return PrestigeService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="58">
+      <Item class="ModuleScript" referent="57">
         <Properties>
           <string name="Name">PurchaseService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8247,7 +8263,7 @@ return PurchaseService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="59">
+      <Item class="ModuleScript" referent="58">
         <Properties>
           <string name="Name">RegionService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8423,7 +8439,7 @@ return RegionService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="60">
+      <Item class="ModuleScript" referent="59">
         <Properties>
           <string name="Name">RelicService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8515,7 +8531,7 @@ return RelicService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="61">
+      <Item class="ModuleScript" referent="60">
         <Properties>
           <string name="Name">ResearchService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8573,7 +8589,7 @@ return ResearchService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="62">
+      <Item class="ModuleScript" referent="61">
         <Properties>
           <string name="Name">ScannerService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8800,7 +8816,7 @@ return ScannerService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="63">
+      <Item class="ModuleScript" referent="62">
         <Properties>
           <string name="Name">SecurityService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8957,7 +8973,7 @@ return Security
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="64">
+      <Item class="ModuleScript" referent="63">
         <Properties>
           <string name="Name">TutorialService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -9058,11 +9074,11 @@ return TutorialService
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="65">
+    <Item class="Folder" referent="64">
       <Properties>
         <string name="Name">World</string>
       </Properties>
-      <Item class="ModuleScript" referent="66">
+      <Item class="ModuleScript" referent="65">
         <Properties>
           <string name="Name">BuildKit</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -9204,7 +9220,7 @@ return BuildKit
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="67">
+      <Item class="ModuleScript" referent="66">
         <Properties>
           <string name="Name">MeadowlandsBuilder</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -9266,7 +9282,7 @@ return MeadowlandsBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="68">
+      <Item class="ModuleScript" referent="67">
         <Properties>
           <string name="Name">OutpostBuilder</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -9469,7 +9485,7 @@ return OutpostBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="69">
+      <Item class="ModuleScript" referent="68">
         <Properties>
           <string name="Name">OutpostLayout</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -9533,7 +9549,7 @@ return OutpostLayout
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="70">
+      <Item class="ModuleScript" referent="69">
         <Properties>
           <string name="Name">OutpostSite</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -9811,7 +9827,7 @@ return OutpostSite
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="71">
+      <Item class="ModuleScript" referent="70">
         <Properties>
           <string name="Name">RegionBuilder</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -10281,7 +10297,7 @@ return RegionBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="72">
+      <Item class="ModuleScript" referent="71">
         <Properties>
           <string name="Name">SiteBuilder</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -10428,7 +10444,7 @@ return SiteBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="73">
+      <Item class="ModuleScript" referent="72">
         <Properties>
           <string name="Name">StationKit</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -10804,7 +10820,7 @@ return StationKit
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="74">
+      <Item class="ModuleScript" referent="73">
         <Properties>
           <string name="Name">TerrainBuilder</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -11079,7 +11095,7 @@ return TerrainBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="75">
+      <Item class="ModuleScript" referent="74">
         <Properties>
           <string name="Name">TravelHub</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -11205,7 +11221,7 @@ return TravelHub
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="76">
+      <Item class="ModuleScript" referent="75">
         <Properties>
           <string name="Name">WorldPalette</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -11273,7 +11289,7 @@ return WorldPalette
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="77">
+      <Item class="ModuleScript" referent="76">
         <Properties>
           <string name="Name">WorldState</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -11489,11 +11505,11 @@ return WorldState
       </Item>
     </Item>
   </Item>
-  <Item class="StarterGui" referent="78">
+  <Item class="StarterGui" referent="77">
     <Properties>
       <string name="Name">StarterGui</string>
     </Properties>
-    <Item class="ScreenGui" referent="79">
+    <Item class="ScreenGui" referent="78">
       <Properties>
         <string name="Name">CatalogueUI</string>
         <int name="DisplayOrder">10</int>
@@ -11502,7 +11518,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="80">
+    <Item class="ScreenGui" referent="79">
       <Properties>
         <string name="Name">ContractUI</string>
         <int name="DisplayOrder">10</int>
@@ -11511,7 +11527,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="81">
+    <Item class="ScreenGui" referent="80">
       <Properties>
         <string name="Name">EquipmentUI</string>
         <int name="DisplayOrder">10</int>
@@ -11520,7 +11536,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="82">
+    <Item class="ScreenGui" referent="81">
       <Properties>
         <string name="Name">ExtractionUI</string>
         <int name="DisplayOrder">20</int>
@@ -11529,7 +11545,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="83">
+    <Item class="ScreenGui" referent="82">
       <Properties>
         <string name="Name">MainHUD</string>
         <int name="DisplayOrder">5</int>
@@ -11538,7 +11554,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="84">
+    <Item class="ScreenGui" referent="83">
       <Properties>
         <string name="Name">MapUI</string>
         <int name="DisplayOrder">10</int>
@@ -11547,7 +11563,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="85">
+    <Item class="ScreenGui" referent="84">
       <Properties>
         <string name="Name">OutpostUI</string>
         <int name="DisplayOrder">10</int>
@@ -11556,7 +11572,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="86">
+    <Item class="ScreenGui" referent="85">
       <Properties>
         <string name="Name">ProfileUI</string>
         <int name="DisplayOrder">10</int>
@@ -11565,7 +11581,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="87">
+    <Item class="ScreenGui" referent="86">
       <Properties>
         <string name="Name">ResearchUI</string>
         <int name="DisplayOrder">10</int>
@@ -11574,7 +11590,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="88">
+    <Item class="ScreenGui" referent="87">
       <Properties>
         <string name="Name">ScannerUI</string>
         <int name="DisplayOrder">6</int>
@@ -11583,7 +11599,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="89">
+    <Item class="ScreenGui" referent="88">
       <Properties>
         <string name="Name">SettingsUI</string>
         <int name="DisplayOrder">10</int>
@@ -11593,18 +11609,18 @@ return WorldState
       </Properties>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="90">
+  <Item class="StarterPlayer" referent="89">
     <Properties>
       <string name="Name">StarterPlayer</string>
       <float name="CameraMaxZoomDistance">60</float>
       <float name="CameraMinZoomDistance">6</float>
       <bool name="EnableMouseLockOption">false</bool>
     </Properties>
-    <Item class="StarterPlayerScripts" referent="91">
+    <Item class="StarterPlayerScripts" referent="90">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="LocalScript" referent="92">
+      <Item class="LocalScript" referent="91">
         <Properties>
           <string name="Name">ClientMain</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -11627,7 +11643,7 @@ App.start()
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="93">
+  <Item class="Workspace" referent="92">
     <Properties>
       <string name="Name">Workspace</string>
       <float name="Gravity">196.2</float>
@@ -11636,30 +11652,47 @@ App.start()
       <int name="StreamingMinRadius">512</int>
       <int name="StreamingTargetRadius">1024</int>
     </Properties>
-    <Item class="Folder" referent="94">
+    <Item class="Folder" referent="93">
       <Properties>
         <string name="Name">DiscoverySites</string>
       </Properties>
     </Item>
-    <Item class="Folder" referent="95">
+    <Item class="Folder" referent="94">
       <Properties>
         <string name="Name">EventLocations</string>
       </Properties>
     </Item>
-    <Item class="Folder" referent="96">
+    <Item class="Folder" referent="95">
       <Properties>
         <string name="Name">NPCs</string>
       </Properties>
     </Item>
-    <Item class="Folder" referent="97">
+    <Item class="Folder" referent="96">
       <Properties>
         <string name="Name">OutpostTemplates</string>
       </Properties>
     </Item>
-    <Item class="Folder" referent="98">
+    <Item class="Folder" referent="97">
       <Properties>
         <string name="Name">Regions</string>
       </Properties>
+    </Item>
+    <Item class="Terrain" referent="98">
+      <Properties>
+        <string name="Name">Terrain</string>
+      </Properties>
+      <Item class="Clouds" referent="99">
+        <Properties>
+          <string name="Name">Clouds</string>
+          <Color3 name="Color">
+            <R>1</R>
+            <G>0.97</G>
+            <B>0.92</B>
+          </Color3>
+          <float name="Cover">0.45</float>
+          <float name="Density">0.4</float>
+        </Properties>
+      </Item>
     </Item>
   </Item>
 </roblox>
