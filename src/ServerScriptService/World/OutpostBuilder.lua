@@ -1,83 +1,117 @@
 --!nocheck
--- OutpostBuilder: builds the player's personal plot and station models from
--- parts only. Eight plots sit in a ring around the shared outpost.
--- Plot index is derived from UserId so a returning player keeps the same plot.
+-- OutpostBuilder: builds the player's personal plot. The plot is a raised
+-- stone platform with a stepped edge, a lamp at each corner and eight real
+-- station structures from StationKit. Labels are invisible anchors; the
+-- client draws one BillboardGui per station, only when the player is close.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Outpost = require(ReplicatedStorage.Config.Outpost)
 local PlayerData = require(script.Parent.Parent.Services.PlayerDataService)
+local Layout = require(script.Parent.OutpostLayout)
+local BuildKit = require(script.Parent.BuildKit)
+local StationKit = require(script.Parent.StationKit)
 
 local OutpostBuilder = {}
 local plots = {} -- [userId] = Model
+local spinning = false
 
-local PLOT_RADIUS = 92
-local PLOT_COUNT = 8
+local TOP = Layout.PlotTop
+local SPACING = Layout.StationSpacing
 
-local function part(parent, name, size, cframe, color, material, shape)
-	local instance = Instance.new("Part")
-	instance.Name = name
-	instance.Size = size
-	instance.CFrame = cframe
-	instance.Color = color
-	instance.Material = material or Enum.Material.SmoothPlastic
-	instance.Anchored = true
-	instance.CanCollide = true
-	instance.TopSurface = Enum.SurfaceType.Smooth
-	instance.BottomSurface = Enum.SurfaceType.Smooth
-	if shape then
-		instance.Shape = shape
-	end
-	instance.Parent = parent
-	return instance
+local function p(parent, name, size, cframe, key, options)
+	return BuildKit.part(parent, name, size, cframe, key, options)
 end
 
 function OutpostBuilder.PlotIndex(userId)
-	return (math.abs(userId) % PLOT_COUNT) + 1
+	return Layout.PlotIndex(userId)
 end
 
 function OutpostBuilder.PlotCFrame(userId)
-	local index = OutpostBuilder.PlotIndex(userId)
-	local angle = math.rad((index - 1) * (360 / PLOT_COUNT))
-	local x = math.cos(angle) * PLOT_RADIUS
-	local z = math.sin(angle) * PLOT_RADIUS
-	return CFrame.new(x, 0, z) * CFrame.Angles(0, -angle, 0)
+	return Layout.PlotCFrame(userId)
 end
 
-local function label(part, text, color)
-	local billboard = Instance.new("BillboardGui")
-	billboard.Size = UDim2.fromOffset(220, 44)
-	billboard.StudsOffset = Vector3.new(0, 7, 0)
-	billboard.AlwaysOnTop = false
-	billboard.MaxDistance = 120
-	billboard.Parent = part
-
-	local textLabel = Instance.new("TextLabel")
-	textLabel.Size = UDim2.fromScale(1, 1)
-	textLabel.BackgroundTransparency = 1
-	textLabel.Font = Enum.Font.Arcade
-	textLabel.TextSize = 14
-	textLabel.TextColor3 = color
-	textLabel.TextStrokeTransparency = 0.45
-	textLabel.Text = text
-	textLabel.Parent = billboard
-	return textLabel
+local function slotOffset(index)
+	local column = (index - 1) % 3 - 1
+	local row = math.floor((index - 1) / 3) - 1
+	return Vector3.new(column * SPACING, 0, row * SPACING)
 end
 
-local function buildStation(plot, def, level, offset)
-	local station = Instance.new("Model")
-	station.Name = "Station_" .. def.id
-	station.Parent = plot
+local function buildPlatform(model, plotCFrame, displayName)
+	-- A deep skirt buries the platform into the terrain, so it never floats.
+	p(model, "PlotSkirt", Vector3.new(52, 5, 52), plotCFrame * CFrame.new(0, -1.4, 0), "StoneDark", { canQuery = false })
+	p(model, "PlotTier", Vector3.new(50, 0.8, 50), plotCFrame * CFrame.new(0, 0.6, 0), "Stone")
+	p(model, "PlotFloor", Vector3.new(46, 0.6, 46), plotCFrame * CFrame.new(0, TOP - 0.3, 0), "Gravel")
+	for _, side in ipairs({ { 0, 23.4, 47 }, { 0, -23.4, 47 } }) do
+		p(model, "PlotLip", Vector3.new(side[3], 0.7, 1.2), plotCFrame * CFrame.new(side[1], TOP + 0.1, side[2]), "StoneDark")
+	end
+	for _, side in ipairs({ { 23.4, 0 }, { -23.4, 0 } }) do
+		p(model, "PlotLipSide", Vector3.new(1.2, 0.7, 47), plotCFrame * CFrame.new(side[1], TOP + 0.1, side[2]), "StoneDark")
+	end
 
-	local base = CFrame.new(offset) * CFrame.Angles(0, math.rad(offset.X * 1.6), 0)
-	part(station, "Pad", Vector3.new(9, 0.6, 9), base * CFrame.new(0, 0.3, 0), Color3.fromRGB(46, 53, 62), Enum.Material.Slate)
-	local height = 2.2 + level * 1.5
-	local tower = part(station, "Tower", Vector3.new(4.4, height, 4.4), base * CFrame.new(0, height / 2 + 0.6, 0), def.color, Enum.Material.SmoothPlastic)
-	local accent = part(station, "Lamp", Vector3.new(2.2, 0.5, 2.2), base * CFrame.new(0, height + 0.9, 0), def.color, Enum.Material.Neon)
-	accent.CanCollide = false
-	part(station, "Trim", Vector3.new(5.2, 0.35, 5.2), base * CFrame.new(0, 1.4, 0), Color3.fromRGB(30, 35, 42), Enum.Material.Metal)
-	local tag = label(accent, string.format("%s  Lv%d", def.name, level), def.color)
-	station.PrimaryPart = tower
-	return station, tag
+	-- Gravel patches and the walkway from the plot edge to the middle.
+	for index, spot in ipairs({ { -18, 16 }, { 18, 16 }, { -18, -16 } }) do
+		p(model, "PlotGravel", Vector3.new(8, 0.08, 6), plotCFrame * CFrame.new(spot[1], TOP + 0.05, spot[2]) * CFrame.Angles(0, math.rad(index * 23), 0), "Dirt", {
+			canCollide = false,
+			canQuery = false,
+		})
+	end
+	for index = 1, 5 do
+		p(model, "PlotPath", Vector3.new(4, 0.12, 1.9), plotCFrame * CFrame.new(0, TOP + 0.07, 20 - index * 3.2), "Path", { canQuery = false })
+	end
+
+	-- Lamps and planters give the plot depth at arm's length.
+	for index, spot in ipairs({ { -20, 20 }, { 20, 20 }, { -20, -20 }, { 20, -20 } }) do
+		p(model, "PlotLampBase", Vector3.new(2, 0.6, 2), plotCFrame * CFrame.new(spot[1], TOP + 0.3, spot[2]), "StoneDark")
+		p(model, "PlotLampPost", Vector3.new(0.4, 6.4, 0.4), plotCFrame * CFrame.new(spot[1], TOP + 3.8, spot[2]), "Metal", { reflectance = 0.15 })
+		local head = p(model, "PlotLampHead", Vector3.new(0.9, 1.2, 0.9), plotCFrame * CFrame.new(spot[1], TOP + 7.2, spot[2]), "NeonAmber")
+		head.CanCollide = false
+	end
+	for _, spot in ipairs({ { -20, 4 }, { 20, 4 }, { -20, -6 }, { 20, -6 } }) do
+		p(model, "PlotPlanter", Vector3.new(3.4, 1.1, 3.4), plotCFrame * CFrame.new(spot[1], TOP + 0.55, spot[2]), "Stone")
+		p(model, "PlotSoil", Vector3.new(2.8, 0.2, 2.8), plotCFrame * CFrame.new(spot[1], TOP + 1.15, spot[2]), "Dirt", { canCollide = false })
+		BuildKit.ball(model, "PlotShrub", Vector3.new(2.6, 1.9, 2.6), plotCFrame * CFrame.new(spot[1], TOP + 1.9, spot[2]), "GrassDark", { canCollide = false })
+	end
+
+	-- Banner in the middle of the plot.
+	p(model, "BannerPost", Vector3.new(0.7, 8, 0.7), plotCFrame * CFrame.new(0, TOP + 4, 0), "Timber")
+	local board = p(model, "PlotSign", Vector3.new(8, 2, 0.35), plotCFrame * CFrame.new(0, TOP + 8, 0), "WoodDark")
+	BuildKit.signFace(board, Enum.NormalId.Front, (displayName or "Your") .. "'s Outpost", {
+		color = Color3.fromRGB(242, 168, 74),
+		font = Enum.Font.GothamBold,
+	})
+	p(model, "BannerCap", Vector3.new(8.6, 0.4, 0.9), plotCFrame * CFrame.new(0, TOP + 9.2, 0) * CFrame.Angles(math.rad(-8), 0, 0), "Slate")
+end
+
+local function buildStation(model, def, level, index, plotCFrame)
+	local offset = slotOffset(index)
+	local station = StationKit.Build(model, def, level, plotCFrame * CFrame.new(offset.X, TOP, offset.Z))
+	return station
+end
+
+local function cleanupFans()
+	for index = #StationKit.Fans, 1, -1 do
+		local fan = StationKit.Fans[index]
+		if not fan.part or not fan.part.Parent then
+			table.remove(StationKit.Fans, index)
+		end
+	end
+end
+
+local function startFans()
+	if spinning then
+		return
+	end
+	spinning = true
+	RunService.Heartbeat:Connect(function(delta)
+		cleanupFans()
+		for _, fan in ipairs(StationKit.Fans) do
+			local part = fan.part
+			if part and part.Parent then
+				part.CFrame = part.CFrame * CFrame.Angles(0, 0, delta * fan.speed)
+			end
+		end
+	end)
 end
 
 function OutpostBuilder.Build(player)
@@ -86,28 +120,32 @@ function OutpostBuilder.Build(player)
 		return
 	end
 	OutpostBuilder.Clear(player)
+
 	local model = Instance.new("Model")
 	model.Name = "Plot_" .. player.UserId
 	model.Parent = game:GetService("Workspace").OutpostTemplates
 	plots[player.UserId] = model
 
 	local plotCFrame = OutpostBuilder.PlotCFrame(player.UserId)
-	part(model, "Floor", Vector3.new(30, 1, 30), plotCFrame * CFrame.new(0, 0.5, 0), Color3.fromRGB(58, 66, 76), Enum.Material.Slate)
-	part(model, "Frame", Vector3.new(31, 0.4, 31), plotCFrame * CFrame.new(0, 1.1, 0), Color3.fromRGB(38, 45, 54), Enum.Material.Metal)
-	local signPost = part(model, "SignPost", Vector3.new(12, 0.8, 0.8), plotCFrame * CFrame.new(0, 3, -14), Color3.fromRGB(32, 38, 46), Enum.Material.Metal)
-	signPost.CanCollide = false
-	label(signPost, player.DisplayName .. "'s Outpost", Color3.fromRGB(242, 166, 59))
+	buildPlatform(model, plotCFrame, player.DisplayName)
 
 	local index = 0
 	for _, id in ipairs(Outpost.order) do
 		local def = Outpost.get(id)
 		local level = data.outpost.stations[id] or 1
-		local column = index % 3
-		local row = math.floor(index / 3)
-		local offset = Vector3.new((column - 1) * 9.5, 0, (row - 1) * 9.5)
-		buildStation(model, def, level, offset)
 		index = index + 1
+		if def then
+			buildStation(model, def, level, index, plotCFrame)
+		end
 	end
+
+	-- Supply crates beside the workshop slot.
+	for crate = 1, 3 do
+		p(model, "Crate", Vector3.new(2.2, 2.2, 2.2), plotCFrame * CFrame.new(-3.2 + crate * 1.1, TOP + 1.1, 21.4), "WoodPlanks")
+	end
+	p(model, "Barrel", Vector3.new(2, 2, 2), plotCFrame * CFrame.new(6.6, TOP + 1, 21.4) * CFrame.Angles(0, 0, math.rad(90)), "Wood")
+
+	startFans()
 end
 
 function OutpostBuilder.Refresh(player, stationId)
@@ -121,7 +159,6 @@ function OutpostBuilder.Refresh(player, stationId)
 	if not def then
 		return
 	end
-	-- Find the station's slot so the rebuilt model lands in the same place.
 	local slot = 1
 	for index, id in ipairs(Outpost.order) do
 		if id == stationId then
@@ -132,10 +169,8 @@ function OutpostBuilder.Refresh(player, stationId)
 	if existing then
 		existing:Destroy()
 	end
-	local column = (slot - 1) % 3
-	local row = math.floor((slot - 1) / 3)
 	local level = data.outpost.stations[stationId] or 1
-	buildStation(model, def, level, Vector3.new((column - 1) * 9.5, 0, (row - 1) * 9.5))
+	buildStation(model, def, level, slot, OutpostBuilder.PlotCFrame(player.UserId))
 end
 
 function OutpostBuilder.Clear(player)

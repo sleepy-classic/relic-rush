@@ -56,52 +56,10 @@ local function clearMarkers()
 end
 
 local function rebuildMarkers(state)
-	if not markerFolder then
-		markerFolder = Instance.new("Folder")
-		markerFolder.Name = "ClientScannerMarkers"
-		markerFolder.Parent = Workspace
-	end
-	for _, info in pairs(markers) do
-		info.part:Destroy()
-	end
-	markers = {}
-	for _, site in ipairs(state.sites or {}) do
-		local def = SiteTypes.get(site.type)
-		local part = Instance.new("Part")
-		part.Name = "Marker_" .. site.id
-		part.Anchored = true
-		part.CanCollide = false
-		part.CanQuery = false
-		part.CanTouch = false
-		part.Transparency = 1
-		part.Size = Vector3.new(0.5, 0.5, 0.5)
-		part.CFrame = CFrame.new(site.x, 2.5, site.z)
-		part.Parent = markerFolder
-
-		local billboard = Instance.new("BillboardGui")
-		billboard.Name = "Tag"
-		billboard.Size = UDim2.fromOffset(170, 32)
-		billboard.StudsOffset = Vector3.new(0, 0, 0)
-		billboard.AlwaysOnTop = false
-		billboard.MaxDistance = 190
-		billboard.Parent = part
-
-		local label = Instance.new("TextLabel")
-		label.Size = UDim2.fromScale(1, 1)
-		label.BackgroundTransparency = 1
-		label.Font = Enum.Font.GothamBold
-		label.TextSize = 12
-		label.TextColor3 = def and def.color or Theme.Color.Text
-		label.TextStrokeTransparency = 0.45
-		label.Text = def and def.name or site.type
-		if site.locked then
-			label.Text = (def and def.name or site.type) .. " · LOCKED"
-			label.TextColor3 = Theme.Color.TextDim
-		end
-		label.Parent = billboard
-
-		markers[site.id] = { part = part, billboard = billboard, label = label, type = site.type }
-	end
+	-- No floating site names in the world. The scanner panel and the map carry
+	-- the signal, and locked sites read as locked on both of them; the site
+	-- models themselves mark the ground.
+	clearMarkers()
 end
 
 local function scan()

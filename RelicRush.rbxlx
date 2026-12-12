@@ -3,76 +3,116 @@
     <Properties>
       <string name="Name">Lighting</string>
       <Color3 name="Ambient">
-        <R>0.16</R>
-        <G>0.18</G>
-        <B>0.21</B>
+        <R>0.2</R>
+        <G>0.22</G>
+        <B>0.24</B>
       </Color3>
-      <float name="Brightness">2.2</float>
-      <float name="ClockTime">15.2</float>
-      <float name="EnvironmentDiffuseScale">0.45</float>
-      <float name="EnvironmentSpecularScale">0.35</float>
+      <float name="Brightness">2</float>
+      <float name="ClockTime">15</float>
+      <float name="EnvironmentDiffuseScale">0.4</float>
+      <float name="EnvironmentSpecularScale">0.5</float>
+      <float name="ExposureCompensation">0.2</float>
       <float name="GeographicLatitude">12</float>
+      <bool name="GlobalShadows">true</bool>
       <Color3 name="OutdoorAmbient">
-        <R>0.42</R>
-        <G>0.46</G>
-        <B>0.5</B>
+        <R>0.46</R>
+        <G>0.5</G>
+        <B>0.54</B>
       </Color3>
       <float name="ShadowSoftness">0.3</float>
+      <token name="Technology">4</token>
     </Properties>
     <Item class="Atmosphere" referent="1">
       <Properties>
         <string name="Name">Atmosphere</string>
         <Color3 name="Color">
-          <R>0.78</R>
-          <G>0.8</G>
-          <B>0.82</B>
+          <R>0.88</R>
+          <G>0.85</G>
+          <B>0.79</B>
         </Color3>
         <Color3 name="Decay">
-          <R>0.36</R>
-          <G>0.42</G>
-          <B>0.48</B>
+          <R>0.42</R>
+          <G>0.4</G>
+          <B>0.36</B>
         </Color3>
-        <float name="Density">0.32</float>
-        <float name="Glare">0.15</float>
-        <float name="Haze">1.2</float>
+        <float name="Density">0.3</float>
+        <float name="Glare">0.1</float>
+        <float name="Haze">1.5</float>
         <float name="Offset">0.1</float>
       </Properties>
     </Item>
     <Item class="BloomEffect" referent="2">
       <Properties>
         <string name="Name">Bloom</string>
-        <float name="Intensity">0.35</float>
-        <float name="Size">20</float>
-        <float name="Threshold">1.1</float>
+        <float name="Intensity">0.6</float>
+        <float name="Size">24</float>
+        <float name="Threshold">1.2</float>
       </Properties>
     </Item>
-    <Item class="ColorCorrectionEffect" referent="3">
+    <Item class="Clouds" referent="3">
+      <Properties>
+        <string name="Name">Clouds</string>
+        <Color3 name="Color">
+          <R>1</R>
+          <G>0.97</G>
+          <B>0.92</B>
+        </Color3>
+        <float name="Cover">0.45</float>
+        <float name="Density">0.4</float>
+      </Properties>
+    </Item>
+    <Item class="ColorCorrectionEffect" referent="4">
       <Properties>
         <string name="Name">ColorCorrection</string>
         <float name="Brightness">0</float>
-        <float name="Contrast">0.08</float>
-        <float name="Saturation">0.04</float>
+        <float name="Contrast">0.05</float>
+        <float name="Saturation">0.05</float>
         <Color3 name="TintColor">
           <R>1</R>
           <G>0.99</G>
-          <B>0.96</B>
+          <B>0.95</B>
         </Color3>
       </Properties>
     </Item>
+    <Item class="Sky" referent="5">
+      <Properties>
+        <string name="Name">Sky</string>
+        <float name="MoonAngularSize">12</float>
+        <Content name="SkyboxBk">
+          <url>rbxasset://textures/sky/sky512_bk.tex</url>
+        </Content>
+        <Content name="SkyboxDn">
+          <url>rbxasset://textures/sky/sky512_dn.tex</url>
+        </Content>
+        <Content name="SkyboxFt">
+          <url>rbxasset://textures/sky/sky512_ft.tex</url>
+        </Content>
+        <Content name="SkyboxLf">
+          <url>rbxasset://textures/sky/sky512_lf.tex</url>
+        </Content>
+        <Content name="SkyboxRt">
+          <url>rbxasset://textures/sky/sky512_rt.tex</url>
+        </Content>
+        <Content name="SkyboxUp">
+          <url>rbxasset://textures/sky/sky512_up.tex</url>
+        </Content>
+        <float name="SunAngularSize">18</float>
+      </Properties>
+    </Item>
   </Item>
-  <Item class="ReplicatedStorage" referent="4">
+  <Item class="ReplicatedStorage" referent="6">
     <Properties>
       <string name="Name">ReplicatedStorage</string>
     </Properties>
-    <Item class="Folder" referent="5">
+    <Item class="Folder" referent="7">
       <Properties>
         <string name="Name">Client</string>
       </Properties>
-      <Item class="Folder" referent="6">
+      <Item class="Folder" referent="8">
         <Properties>
           <string name="Name">Controllers</string>
         </Properties>
-        <Item class="ModuleScript" referent="7">
+        <Item class="ModuleScript" referent="9">
           <Properties>
             <string name="Name">App</string>
             <string name="Source"><![CDATA[--!nocheck
@@ -230,8 +270,10 @@ function App.start()
 	local Scanner = require(script.Parent.Scanner)
 	local Extraction = require(script.Parent.Extraction)
 	local Panels = require(script.Parent.Panels)
+	local WorldLabels = require(script.Parent.WorldLabels)
 
 	HUD.init(App)
+	WorldLabels.init(App)
 	Scanner.init(App)
 	Extraction.init(App)
 	Panels.init(App)
@@ -288,7 +330,7 @@ return App
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="8">
+        <Item class="ModuleScript" referent="10">
           <Properties>
             <string name="Name">Extraction</string>
             <string name="Source"><![CDATA[--!nocheck
@@ -985,7 +1027,7 @@ return Extraction
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="9">
+        <Item class="ModuleScript" referent="11">
           <Properties>
             <string name="Name">HUD</string>
             <string name="Source"><![CDATA[--!nocheck
@@ -1334,7 +1376,7 @@ return HUD
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="10">
+        <Item class="ModuleScript" referent="12">
           <Properties>
             <string name="Name">Panels</string>
             <string name="Source"><![CDATA[--!nocheck
@@ -2512,7 +2554,7 @@ return Panels
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="11">
+        <Item class="ModuleScript" referent="13">
           <Properties>
             <string name="Name">Scanner</string>
             <string name="Source"><![CDATA[--!nocheck
@@ -2573,52 +2615,10 @@ local function clearMarkers()
 end
 
 local function rebuildMarkers(state)
-	if not markerFolder then
-		markerFolder = Instance.new("Folder")
-		markerFolder.Name = "ClientScannerMarkers"
-		markerFolder.Parent = Workspace
-	end
-	for _, info in pairs(markers) do
-		info.part:Destroy()
-	end
-	markers = {}
-	for _, site in ipairs(state.sites or {}) do
-		local def = SiteTypes.get(site.type)
-		local part = Instance.new("Part")
-		part.Name = "Marker_" .. site.id
-		part.Anchored = true
-		part.CanCollide = false
-		part.CanQuery = false
-		part.CanTouch = false
-		part.Transparency = 1
-		part.Size = Vector3.new(0.5, 0.5, 0.5)
-		part.CFrame = CFrame.new(site.x, 2.5, site.z)
-		part.Parent = markerFolder
-
-		local billboard = Instance.new("BillboardGui")
-		billboard.Name = "Tag"
-		billboard.Size = UDim2.fromOffset(170, 32)
-		billboard.StudsOffset = Vector3.new(0, 0, 0)
-		billboard.AlwaysOnTop = false
-		billboard.MaxDistance = 190
-		billboard.Parent = part
-
-		local label = Instance.new("TextLabel")
-		label.Size = UDim2.fromScale(1, 1)
-		label.BackgroundTransparency = 1
-		label.Font = Enum.Font.GothamBold
-		label.TextSize = 12
-		label.TextColor3 = def and def.color or Theme.Color.Text
-		label.TextStrokeTransparency = 0.45
-		label.Text = def and def.name or site.type
-		if site.locked then
-			label.Text = (def and def.name or site.type) .. " · LOCKED"
-			label.TextColor3 = Theme.Color.TextDim
-		end
-		label.Parent = billboard
-
-		markers[site.id] = { part = part, billboard = billboard, label = label, type = site.type }
-	end
+	-- No floating site names in the world. The scanner panel and the map carry
+	-- the signal, and locked sites read as locked on both of them; the site
+	-- models themselves mark the ground.
+	clearMarkers()
 end
 
 local function scan()
@@ -2908,13 +2908,222 @@ return Scanner
 ]]></string>
           </Properties>
         </Item>
+        <Item class="ModuleScript" referent="14">
+          <Properties>
+            <string name="Name">WorldLabels</string>
+            <string name="Source"><![CDATA[--!nocheck
+-- WorldLabels: the only world text in the game. One BillboardGui per station
+-- (and one for Ranger Arden), shown only when the player is within 20 studs,
+-- hidden while a panel is open, and never allowed to sit on top of another
+-- label. No flat text in the air and no server-side billboards.
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Theme = require(ReplicatedStorage.Shared.Theme)
+local UIBuild = require(ReplicatedStorage.UIAssets.UIBuild)
+
+local WorldLabels = {}
+
+local player = Players.LocalPlayer
+local playerGui = nil
+local appRef = nil
+local entries = {}
+local elapsed = 0
+local MIN_STUDS = 4
+
+local function makeGui(instance)
+	local title = instance:GetAttribute("LabelTitle") or instance.Name
+	local detail = instance:GetAttribute("LabelDetail") or ""
+	local kind = instance:GetAttribute("LabelKind") or "station"
+	local distance = tonumber(instance:GetAttribute("LabelDistance")) or 20
+	local accent = (kind == "npc") and Theme.Color.Teal or Theme.Color.Amber
+
+	local gui = Instance.new("BillboardGui")
+	gui.Name = "WorldLabel"
+	gui.Adornee = instance
+	gui.AlwaysOnTop = false
+	gui.MaxDistance = distance
+	gui.Size = UDim2.fromScale(6, 1.4)
+	gui.LightInfluence = 0
+	gui.Brightness = 1
+	gui.Enabled = false
+	gui.Parent = playerGui
+
+	local panel = UIBuild.new("Frame", {
+		Parent = gui,
+		Name = "Panel",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Theme.Color.Void,
+		BackgroundTransparency = 0.12,
+		BorderSizePixel = 0,
+	})
+	UIBuild.corner(panel, UDim.new(0.28, 0))
+	UIBuild.stroke(panel, accent, 1)
+
+	local bar = UIBuild.new("Frame", {
+		Parent = panel,
+		Name = "Accent",
+		Size = UDim2.fromScale(0.025, 0.62),
+		Position = UDim2.fromScale(0.035, 0.19),
+		BackgroundColor3 = accent,
+		BorderSizePixel = 0,
+	})
+	UIBuild.corner(bar, UDim.new(1, 0))
+
+	UIBuild.new("TextLabel", {
+		Parent = panel,
+		Name = "Title",
+		Text = title,
+		Font = Enum.Font.GothamBold,
+		TextScaled = true,
+		TextWrapped = false,
+		TextColor3 = Theme.Color.Text,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		BackgroundTransparency = 1,
+		Position = UDim2.fromScale(0.09, 0.12),
+		Size = UDim2.fromScale(0.62, 0.76),
+	})
+
+	UIBuild.new("TextLabel", {
+		Parent = panel,
+		Name = "Detail",
+		Text = detail,
+		Font = Enum.Font.GothamBold,
+		TextScaled = true,
+		TextColor3 = accent,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		BackgroundTransparency = 1,
+		Position = UDim2.fromScale(0.72, 0.18),
+		Size = UDim2.fromScale(0.24, 0.64),
+	})
+
+	local entry = {
+		gui = gui,
+		adornee = instance,
+		distance = distance,
+	}
+	entries[instance] = entry
+	instance.AncestryChanged:Connect(function()
+		if not instance:IsDescendantOf(Workspace) then
+			if entries[instance] == entry then
+				entries[instance] = nil
+			end
+			gui:Destroy()
+		end
+	end)
+	return entry
+end
+
+local function screenOf(entry, camera)
+	local position = entry.adornee.Position
+	local point, onScreen = camera:WorldToViewportPoint(position)
+	if not onScreen or point.Z <= 0 then
+		return nil
+	end
+	local distance = (camera.CFrame.Position - position).Magnitude
+	if distance <= 0.1 then
+		return nil
+	end
+	local viewport = camera.ViewportSize
+	local pixelsPerStud = viewport.Y / (2 * distance * math.tan(math.rad(camera.FieldOfView) / 2))
+	return Vector2.new(point.X, point.Y), pixelsPerStud
+end
+
+local function update()
+	if not playerGui then
+		return
+	end
+	local camera = Workspace.CurrentCamera
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	if not camera or not root then
+		for _, entry in pairs(entries) do
+			entry.gui.Enabled = false
+		end
+		return
+	end
+
+	-- A panel covers the screen, so no world label may show through it.
+	local panelOpen = appRef ~= nil and appRef.currentPanel ~= nil
+	local visible = {}
+	for instance, entry in pairs(entries) do
+		if instance:IsDescendantOf(Workspace) then
+			local distance = (root.Position - instance.Position).Magnitude
+			if panelOpen or distance > entry.distance then
+				entry.gui.Enabled = false
+			else
+				local screen, pixelsPerStud = screenOf(entry, camera)
+				if screen then
+					entry.gui.Enabled = true
+					table.insert(visible, { entry = entry, screen = screen, pps = pixelsPerStud, distance = distance })
+				else
+					entry.gui.Enabled = false
+				end
+			end
+		end
+	end
+
+	-- Never two labels within 4 studs of each other on screen. The farther
+	-- label yields, so the nearest station name always wins.
+	for i = 1, #visible do
+		local a = visible[i]
+		for j = i + 1, #visible do
+			local b = visible[j]
+			if a.entry.gui.Enabled and b.entry.gui.Enabled then
+				local separation = (a.screen - b.screen).Magnitude / math.max(0.001, math.min(a.pps, b.pps))
+				if separation < MIN_STUDS then
+					if a.distance <= b.distance then
+						b.entry.gui.Enabled = false
+					else
+						a.entry.gui.Enabled = false
+					end
+				end
+			end
+		end
+	end
+end
+
+local function scan(parent)
+	for _, descendant in ipairs(parent:GetDescendants()) do
+		if descendant:IsA("BasePart") and descendant:GetAttribute("WorldLabel") then
+			makeGui(descendant)
+		end
+	end
+end
+
+function WorldLabels.init(app)
+	appRef = app
+	playerGui = player:WaitForChild("PlayerGui")
+	scan(Workspace)
+	Workspace.DescendantAdded:Connect(function(instance)
+		if instance:IsA("BasePart") and instance:GetAttribute("WorldLabel") then
+			makeGui(instance)
+		end
+	end)
+	RunService.Heartbeat:Connect(function(delta)
+		elapsed = elapsed + delta
+		if elapsed < 0.12 then
+			return
+		end
+		elapsed = 0
+		update()
+	end)
+end
+
+return WorldLabels
+]]></string>
+          </Properties>
+        </Item>
       </Item>
     </Item>
-    <Item class="Folder" referent="12">
+    <Item class="Folder" referent="15">
       <Properties>
         <string name="Name">Config</string>
       </Properties>
-      <Item class="ModuleScript" referent="13">
+      <Item class="ModuleScript" referent="16">
         <Properties>
           <string name="Name">Balance</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -3046,7 +3255,7 @@ return Balance
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="14">
+      <Item class="ModuleScript" referent="17">
         <Properties>
           <string name="Name">Contracts</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -3314,7 +3523,7 @@ return Contracts
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="15">
+      <Item class="ModuleScript" referent="18">
         <Properties>
           <string name="Name">Equipment</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -3519,7 +3728,7 @@ return Equipment
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="16">
+      <Item class="ModuleScript" referent="19">
         <Properties>
           <string name="Name">Outpost</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -3648,7 +3857,7 @@ return Outpost
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="17">
+      <Item class="ModuleScript" referent="20">
         <Properties>
           <string name="Name">Regions</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -3924,7 +4133,7 @@ return Regions
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="18">
+      <Item class="ModuleScript" referent="21">
         <Properties>
           <string name="Name">Research</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -4036,7 +4245,7 @@ return Research
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="19">
+      <Item class="ModuleScript" referent="22">
         <Properties>
           <string name="Name">Tutorial</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -4098,11 +4307,11 @@ return Tutorial
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="20">
+    <Item class="Folder" referent="23">
       <Properties>
         <string name="Name">DataDefinitions</string>
       </Properties>
-      <Item class="ModuleScript" referent="21">
+      <Item class="ModuleScript" referent="24">
         <Properties>
           <string name="Name">Families</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -4196,7 +4405,7 @@ return Families
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="22">
+      <Item class="ModuleScript" referent="25">
         <Properties>
           <string name="Name">Rarities</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -4332,7 +4541,7 @@ return Rarities
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="23">
+      <Item class="ModuleScript" referent="26">
         <Properties>
           <string name="Name">Relics</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -4620,7 +4829,7 @@ return Relics
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="24">
+      <Item class="ModuleScript" referent="27">
         <Properties>
           <string name="Name">SiteTypes</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -4720,26 +4929,26 @@ return SiteTypes
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="25">
+    <Item class="Folder" referent="28">
       <Properties>
         <string name="Name">Remotes</string>
       </Properties>
-      <Item class="RemoteEvent" referent="26">
+      <Item class="RemoteEvent" referent="29">
         <Properties>
           <string name="Name">Push</string>
         </Properties>
       </Item>
-      <Item class="RemoteFunction" referent="27">
+      <Item class="RemoteFunction" referent="30">
         <Properties>
           <string name="Name">Request</string>
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="28">
+    <Item class="Folder" referent="31">
       <Properties>
         <string name="Name">Shared</string>
       </Properties>
-      <Item class="ModuleScript" referent="29">
+      <Item class="ModuleScript" referent="32">
         <Properties>
           <string name="Name">Coolant</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -4797,7 +5006,7 @@ return Coolant
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="30">
+      <Item class="ModuleScript" referent="33">
         <Properties>
           <string name="Name">Net</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -4816,7 +5025,7 @@ return {
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="31">
+      <Item class="ModuleScript" referent="34">
         <Properties>
           <string name="Name">RegionPlanner</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5054,7 +5263,7 @@ return RegionPlanner
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="32">
+      <Item class="ModuleScript" referent="35">
         <Properties>
           <string name="Name">RegionProgress</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5123,7 +5332,7 @@ return RegionProgress
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="33">
+      <Item class="ModuleScript" referent="36">
         <Properties>
           <string name="Name">RelicRoll</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5207,7 +5416,7 @@ return RelicRoll
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="34">
+      <Item class="ModuleScript" referent="37">
         <Properties>
           <string name="Name">Signal</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5255,7 +5464,7 @@ return Signal
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="35">
+      <Item class="ModuleScript" referent="38">
         <Properties>
           <string name="Name">Stats</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5378,7 +5587,7 @@ return Stats
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="36">
+      <Item class="ModuleScript" referent="39">
         <Properties>
           <string name="Name">Theme</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5461,7 +5670,7 @@ return Theme
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="37">
+      <Item class="ModuleScript" referent="40">
         <Properties>
           <string name="Name">Util</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5609,7 +5818,7 @@ return Util
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="38">
+      <Item class="ModuleScript" referent="41">
         <Properties>
           <string name="Name">Valuation</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5677,7 +5886,7 @@ return Valuation
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="39">
+      <Item class="ModuleScript" referent="42">
         <Properties>
           <string name="Name">Weather</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5728,11 +5937,11 @@ return Weather
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="40">
+    <Item class="Folder" referent="43">
       <Properties>
         <string name="Name">UIAssets</string>
       </Properties>
-      <Item class="ModuleScript" referent="41">
+      <Item class="ModuleScript" referent="44">
         <Properties>
           <string name="Name">UIBuild</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6100,11 +6309,11 @@ return UIBuild
       </Item>
     </Item>
   </Item>
-  <Item class="ServerScriptService" referent="42">
+  <Item class="ServerScriptService" referent="45">
     <Properties>
       <string name="Name">ServerScriptService</string>
     </Properties>
-    <Item class="Script" referent="43">
+    <Item class="Script" referent="46">
       <Properties>
         <string name="Name">Main</string>
         <token name="RunContext">0</token>
@@ -6316,11 +6525,11 @@ print("[RelicRush] server ready: six regions built, 15 services online.")
 ]]></string>
       </Properties>
     </Item>
-    <Item class="Folder" referent="44">
+    <Item class="Folder" referent="47">
       <Properties>
         <string name="Name">Services</string>
       </Properties>
-      <Item class="ModuleScript" referent="45">
+      <Item class="ModuleScript" referent="48">
         <Properties>
           <string name="Name">ContractService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6564,7 +6773,7 @@ return ContractService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="46">
+      <Item class="ModuleScript" referent="49">
         <Properties>
           <string name="Name">EconomyService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6767,7 +6976,7 @@ return EconomyService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="47">
+      <Item class="ModuleScript" referent="50">
         <Properties>
           <string name="Name">EquipmentService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6845,7 +7054,7 @@ return EquipmentService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="48">
+      <Item class="ModuleScript" referent="51">
         <Properties>
           <string name="Name">EventService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6876,7 +7085,7 @@ return EventService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="49">
+      <Item class="ModuleScript" referent="52">
         <Properties>
           <string name="Name">ExtractionService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7233,7 +7442,7 @@ return ExtractionService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="50">
+      <Item class="ModuleScript" referent="53">
         <Properties>
           <string name="Name">GravityService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7314,7 +7523,7 @@ return GravityService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="51">
+      <Item class="ModuleScript" referent="54">
         <Properties>
           <string name="Name">LeaderboardService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7337,7 +7546,7 @@ return LeaderboardService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="52">
+      <Item class="ModuleScript" referent="55">
         <Properties>
           <string name="Name">OutpostService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7391,7 +7600,7 @@ return OutpostService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="53">
+      <Item class="ModuleScript" referent="56">
         <Properties>
           <string name="Name">PlayerDataService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7412,6 +7621,7 @@ local RegionProgress = require(ReplicatedStorage.Shared.RegionProgress)
 local Signal = require(ReplicatedStorage.Shared.Signal)
 local Net = require(ReplicatedStorage.Shared.Net)
 local WorldState = require(script.Parent.Parent.World.WorldState)
+local OutpostLayout = require(script.Parent.Parent.World.OutpostLayout)
 
 local PlayerData = {}
 PlayerData.Ready = Signal.new()
@@ -7816,7 +8026,19 @@ end
 
 function PlayerData.SpawnPosition(data)
 	local def = Regions.get((data and data.region) or "meadowlands") or Regions.get("meadowlands")
+	if def and def.id == "meadowlands" then
+		-- The Meadowlands spawn stands 25 studs in front of the outpost door.
+		return OutpostLayout.SpawnPosition
+	end
 	return Regions.spawnWorld(def)
+end
+
+function PlayerData.SpawnCFrame(data)
+	local def = Regions.get((data and data.region) or "meadowlands") or Regions.get("meadowlands")
+	if def and def.id == "meadowlands" then
+		return CFrame.lookAt(OutpostLayout.SpawnPosition, OutpostLayout.SpawnLookAt)
+	end
+	return CFrame.new(PlayerData.SpawnPosition(data))
 end
 
 function PlayerData.Teleport(player, position)
@@ -7875,7 +8097,8 @@ local function onCharacter(player)
 		local character = player.Character or player.CharacterAdded:Wait()
 		local root = character:WaitForChild("HumanoidRootPart", 8)
 		if root then
-			root.CFrame = CFrame.new(PlayerData.SpawnPosition(PlayerData.Get(player)))
+			-- Face the outpost door so the first frame shows the building and sign.
+			root.CFrame = PlayerData.SpawnCFrame(PlayerData.Get(player))
 		end
 		local humanoid = character:WaitForChild("Humanoid", 8)
 		if humanoid then
@@ -7961,7 +8184,7 @@ return PlayerData
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="54">
+      <Item class="ModuleScript" referent="57">
         <Properties>
           <string name="Name">PrestigeService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7989,7 +8212,7 @@ return PrestigeService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="55">
+      <Item class="ModuleScript" referent="58">
         <Properties>
           <string name="Name">PurchaseService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8024,7 +8247,7 @@ return PurchaseService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="56">
+      <Item class="ModuleScript" referent="59">
         <Properties>
           <string name="Name">RegionService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8200,7 +8423,7 @@ return RegionService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="57">
+      <Item class="ModuleScript" referent="60">
         <Properties>
           <string name="Name">RelicService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8292,7 +8515,7 @@ return RelicService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="58">
+      <Item class="ModuleScript" referent="61">
         <Properties>
           <string name="Name">ResearchService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8350,7 +8573,7 @@ return ResearchService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="59">
+      <Item class="ModuleScript" referent="62">
         <Properties>
           <string name="Name">ScannerService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8577,7 +8800,7 @@ return ScannerService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="60">
+      <Item class="ModuleScript" referent="63">
         <Properties>
           <string name="Name">SecurityService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8734,7 +8957,7 @@ return Security
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="61">
+      <Item class="ModuleScript" referent="64">
         <Properties>
           <string name="Name">TutorialService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8835,75 +9058,168 @@ return TutorialService
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="62">
+    <Item class="Folder" referent="65">
       <Properties>
         <string name="Name">World</string>
       </Properties>
-      <Item class="ModuleScript" referent="63">
+      <Item class="ModuleScript" referent="66">
         <Properties>
-          <string name="Name">MeadowlandsBuilder</string>
+          <string name="Name">BuildKit</string>
           <string name="Source"><![CDATA[--!nocheck
--- MeadowlandsBuilder: builds the starter region from parts only.
--- No uploaded meshes, no images, no terrain: chunky blocks and clear
--- silhouettes. Roughly 300 parts, all anchored.
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Workspace = game:GetService("Workspace")
+-- BuildKit: small part factory shared by every world builder. One place for
+-- anchoring, surfaces and shadows so no builder adds a floating default part.
+local WorldPalette = require(script.Parent.WorldPalette)
 
-local WorldState = require(script.Parent.WorldState)
-local SiteBuilder = require(script.Parent.SiteBuilder)
+local BuildKit = {}
 
-local MeadowlandsBuilder = {}
-local random = Random.new(3187)
-local talkHandler = nil
-
-local GRASS = Color3.fromRGB(96, 132, 78)
-local GRASS_DARK = Color3.fromRGB(76, 110, 66)
-local STONE = Color3.fromRGB(126, 128, 132)
-local STONE_DARK = Color3.fromRGB(92, 96, 102)
-local SAND = Color3.fromRGB(196, 178, 138)
-local WOOD = Color3.fromRGB(112, 82, 54)
-local AMBER = Color3.fromRGB(242, 166, 59)
-local TEAL = Color3.fromRGB(63, 208, 201)
-local SLATE = Color3.fromRGB(46, 53, 62)
-
-local function part(parent, name, size, cframe, color, material)
+function BuildKit.part(parent, name, size, cframe, paletteKey, options)
+	local palette = WorldPalette.get(paletteKey)
 	local instance = Instance.new("Part")
 	instance.Name = name
 	instance.Size = size
 	instance.CFrame = cframe
-	instance.Color = color
-	instance.Material = material or Enum.Material.SmoothPlastic
+	instance.Color = palette.Color
+	instance.Material = palette.Material
 	instance.Anchored = true
 	instance.CanCollide = true
+	instance.CastShadow = true
 	instance.TopSurface = Enum.SurfaceType.Smooth
 	instance.BottomSurface = Enum.SurfaceType.Smooth
+	options = options or {}
+	if options.shape then
+		instance.Shape = options.shape
+	end
+	if options.reflectance then
+		instance.Reflectance = options.reflectance
+	end
+	if options.transparency then
+		instance.Transparency = options.transparency
+	end
+	if options.canCollide ~= nil then
+		instance.CanCollide = options.canCollide
+	end
+	if options.canQuery ~= nil then
+		instance.CanQuery = options.canQuery
+	end
+	if options.castShadow ~= nil then
+		instance.CastShadow = options.castShadow
+	end
 	instance.Parent = parent
 	return instance
 end
 
-local function noCollide(instance)
-	instance.CanCollide = false
-	return instance
+function BuildKit.cylinder(parent, name, size, cframe, paletteKey, options)
+	local part = BuildKit.part(parent, name, size, cframe, paletteKey, options)
+	part.Shape = Enum.PartType.Cylinder
+	return part
 end
 
-local function billboard(instance, text, color, sizeY, offset)
-	local gui = Instance.new("BillboardGui")
-	gui.Size = UDim2.fromOffset(240, sizeY or 40)
-	gui.StudsOffset = offset or Vector3.new(0, 6, 0)
-	gui.AlwaysOnTop = false
-	gui.MaxDistance = 220
-	gui.Parent = instance
+function BuildKit.ball(parent, name, size, cframe, paletteKey, options)
+	local part = BuildKit.part(parent, name, size, cframe, paletteKey, options)
+	part.Shape = Enum.PartType.Ball
+	return part
+end
+
+function BuildKit.wedge(parent, name, size, cframe, paletteKey, options)
+	local part = BuildKit.part(parent, name, size, cframe, paletteKey, options)
+	part.Shape = Enum.PartType.Wedge
+	return part
+end
+
+-- A lamp that actually lights its footprint. Kept to warm, small range lights
+-- so the total stays well under the PointLight budget.
+function BuildKit.light(part, color, brightness, range, shadows)
+	local light = Instance.new("PointLight")
+	light.Color = color or Color3.fromRGB(255, 214, 160)
+	light.Brightness = brightness or 1.2
+	light.Range = range or 18
+	light.Shadows = shadows == true
+	light.Parent = part
+	return light
+end
+
+function BuildKit.neonLamp(parent, name, size, cframe, color, options)
+	options = options or {}
+	local lamp = BuildKit.part(parent, name, size, cframe, options.palette or "NeonAmber", {
+		canCollide = false,
+		shape = options.shape,
+	})
+	lamp.Color = color or lamp.Color
+	lamp.Material = options.material or Enum.Material.Neon
+	BuildKit.light(lamp, color, options.brightness or 1.1, options.range or 16, false)
+	return lamp
+end
+
+-- Text on a board that stands in the world. This replaces the flat labels that
+-- used to float in the air.
+function BuildKit.signFace(part, face, text, options)
+	options = options or {}
+	local surface = Instance.new("SurfaceGui")
+	surface.Name = "SignFace"
+	surface.Face = face or Enum.NormalId.Front
+	surface.SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud
+	surface.PixelsPerStud = 40
+	surface.LightInfluence = 0.35
+	surface.AlwaysOnTop = false
+	surface.Parent = part
+
 	local label = Instance.new("TextLabel")
+	label.Name = "Text"
 	label.Size = UDim2.fromScale(1, 1)
 	label.BackgroundTransparency = 1
-	label.Font = Enum.Font.Arcade
-	label.TextSize = 16
-	label.TextColor3 = color
-	label.TextStrokeTransparency = 0.5
+	label.Font = options.font or Enum.Font.GothamBold
+	label.TextScaled = true
+	label.TextWrapped = true
+	label.TextColor3 = options.color or Color3.fromRGB(242, 168, 74)
+	label.TextStrokeTransparency = 0.6
 	label.Text = text
-	label.Parent = gui
+	label.Parent = surface
+
+	local padding = Instance.new("UIPadding")
+	padding.PaddingLeft = UDim.new(0, 8)
+	padding.PaddingRight = UDim.new(0, 8)
+	padding.PaddingTop = UDim.new(0, 6)
+	padding.PaddingBottom = UDim.new(0, 6)
+	padding.Parent = label
 	return label
 end
+
+-- An invisible anchor that the client turns into one BillboardGui.
+function BuildKit.labelAnchor(parent, name, cframe, title, detail, kind, distance)
+	local anchor = BuildKit.part(parent, name, Vector3.new(0.4, 0.4, 0.4), cframe, "Metal", {
+		canCollide = false,
+		canQuery = false,
+		castShadow = false,
+		transparency = 1,
+	})
+	anchor:SetAttribute("WorldLabel", true)
+	anchor:SetAttribute("LabelTitle", title)
+	anchor:SetAttribute("LabelDetail", detail or "")
+	anchor:SetAttribute("LabelKind", kind or "station")
+	anchor:SetAttribute("LabelDistance", distance or 20)
+	return anchor
+end
+
+return BuildKit
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="67">
+        <Properties>
+          <string name="Name">MeadowlandsBuilder</string>
+          <string name="Source"><![CDATA[--!nocheck
+-- MeadowlandsBuilder: puts the region together. The ground comes from
+-- TerrainBuilder, the shared outpost from OutpostSite and the dig sites from
+-- SiteBuilder. This file no longer builds a flat slab or floating text.
+local Workspace = game:GetService("Workspace")
+
+local WorldState = require(script.Parent.WorldState)
+local SiteBuilder = require(script.Parent.SiteBuilder)
+local TerrainBuilder = require(script.Parent.TerrainBuilder)
+local OutpostSite = require(script.Parent.OutpostSite)
+
+local MeadowlandsBuilder = {}
+local talkHandler = nil
 
 local function folder(name)
 	local existing = Workspace:FindFirstChild(name)
@@ -8914,124 +9230,6 @@ local function folder(name)
 	created.Name = name
 	created.Parent = Workspace
 	return created
-end
-
-local function hill(parent, x, z, radius)
-	local height = 8 + random:NextNumber() * 16
-	local size = Vector3.new(radius * 2, height, radius * 2)
-	local rock = part(parent, "Hill", size, CFrame.new(x, height / 2 - 1, z) * CFrame.Angles(0, math.rad(random:NextInteger(0, 90)), 0), GRASS_DARK, Enum.Material.Ground)
-	rock.CanCollide = true
-	rock.Shape = Enum.PartType.Ball
-	return rock
-end
-
-local function tree(parent, x, z)
-	local trunk = part(parent, "Trunk", Vector3.new(2, 12, 2), CFrame.new(x, 6, z) * CFrame.Angles(0, math.rad(random:NextInteger(0, 45)), 0), WOOD, Enum.Material.Wood)
-	noCollide(part(parent, "Canopy", Vector3.new(11, 7, 11), CFrame.new(x, 13, z) * CFrame.Angles(0, math.rad(random:NextInteger(0, 45)), 0), GRASS, Enum.Material.Grass))
-	noCollide(part(parent, "CanopyTop", Vector3.new(7, 5, 7), CFrame.new(x, 17, z), Color3.fromRGB(112, 148, 88), Enum.Material.Grass))
-	trunk.CanCollide = true
-end
-
-local function ruin(parent, x, z, rotation)
-	local base = CFrame.new(x, 0, z) * CFrame.Angles(0, math.rad(rotation), 0)
-	part(parent, "RuinFloor", Vector3.new(24, 1, 24), base * CFrame.new(0, 0.5, 0), STONE_DARK, Enum.Material.Slate)
-	for index = 1, 4 do
-		local angle = (index - 1) * 90
-		local offset = Vector3.new(math.cos(math.rad(angle)) * 9, 0, math.sin(math.rad(angle)) * 9)
-		local height = 7 + random:NextNumber() * 8
-		local pillar = part(parent, "Pillar", Vector3.new(2.4, height, 2.4), base * CFrame.new(offset.X, height / 2 + 1, offset.Z), STONE, Enum.Material.Concrete)
-		pillar.CanCollide = true
-	end
-	local lintel = part(parent, "Lintel", Vector3.new(17, 1.4, 2.2), base * CFrame.new(-4, 9.2, -9), STONE, Enum.Material.Concrete)
-	lintel.CanCollide = false
-	local plaque = part(parent, "Plaque", Vector3.new(4, 2.2, 0.4), base * CFrame.new(0, 3, 12.6), AMBER, Enum.Material.Neon)
-	plaque.CanCollide = false
-	billboard(plaque, "FIELD RUIN " .. tostring(rotation), AMBER, 34, Vector3.new(0, 3, 0))
-end
-
-local function buildOutpost(parent)
-	local base = CFrame.new(0, 0, 0)
-	part(parent, "OutpostFloor", Vector3.new(64, 1, 64), base * CFrame.new(0, 0.5, 0), SLATE, Enum.Material.Slate)
-	for cornerX = -1, 1, 2 do
-		for cornerZ = -1, 1, 2 do
-			part(parent, "OutpostTrim", Vector3.new(30, 0.3, 0.6), base * CFrame.new(cornerX * 16, 1.1, cornerZ * 30.5), AMBER, Enum.Material.Metal)
-		end
-	end
-
-	-- Tent
-	local tent = Instance.new("Model")
-	tent.Name = "Tent"
-	tent.Parent = parent
-	part(tent, "TentBody", Vector3.new(16, 7, 14), base * CFrame.new(-20, 4.2, -18), Color3.fromRGB(120, 104, 78), Enum.Material.Fabric)
-	noCollide(part(tent, "TentRoof", Vector3.new(18, 1, 16), base * CFrame.new(-20, 8, -18) * CFrame.Angles(0, 0, math.rad(5)), Color3.fromRGB(142, 122, 90), Enum.Material.Fabric))
-	noCollide(part(tent, "TentDoor", Vector3.new(6, 5, 0.4), base * CFrame.new(-20, 3, -11), Color3.fromRGB(54, 48, 38), Enum.Material.Fabric))
-
-	-- Workbench
-	local benchModel = Instance.new("Model")
-	benchModel.Name = "Workbench"
-	benchModel.Parent = parent
-	part(benchModel, "BenchTop", Vector3.new(12, 0.8, 5), base * CFrame.new(16, 3.4, -16), WOOD, Enum.Material.Wood)
-	part(benchModel, "BenchLegA", Vector3.new(0.8, 3, 0.8), base * CFrame.new(11, 1.9, -16), SLATE, Enum.Material.Metal)
-	part(benchModel, "BenchLegB", Vector3.new(0.8, 3, 0.8), base * CFrame.new(21, 1.9, -16), SLATE, Enum.Material.Metal)
-	noCollide(part(benchModel, "Tool", Vector3.new(2.4, 0.5, 0.6), base * CFrame.new(16, 4, -16) * CFrame.Angles(0, math.rad(24), 0), AMBER, Enum.Material.Metal))
-
-	-- Crates and display shelf
-	for index = 1, 3 do
-		part(parent, "Crate" .. index, Vector3.new(4, 4, 4), base * CFrame.new(-24 + index * 4, 2.6 + (index - 1) * 0.4, 20), Color3.fromRGB(126, 96, 62), Enum.Material.Wood)
-	end
-	part(parent, "Shelf", Vector3.new(12, 0.5, 3), base * CFrame.new(20, 4.5, 18), STONE_DARK, Enum.Material.Metal)
-	noCollide(part(parent, "ShelfRelic", Vector3.new(1.8, 1.8, 1.8), base * CFrame.new(18, 5.6, 18) * CFrame.Angles(math.rad(20), math.rad(30), 0), TEAL, Enum.Material.Neon))
-
-	-- Beacon and sign
-	local pole = part(parent, "BeaconPole", Vector3.new(0.8, 22, 0.8), base * CFrame.new(0, 11, -26), SLATE, Enum.Material.Metal)
-	pole.CanCollide = false
-	local lamp = part(parent, "BeaconLamp", Vector3.new(3, 3, 3), base * CFrame.new(0, 22, -26) * CFrame.Angles(math.rad(45), 0, math.rad(45)), AMBER, Enum.Material.Neon)
-	lamp.CanCollide = false
-	local sign = part(parent, "Sign", Vector3.new(18, 7, 0.8), base * CFrame.new(0, 6, 30), Color3.fromRGB(28, 34, 41), Enum.Material.Metal)
-	sign.CanCollide = false
-	billboard(sign, "RELIC RUSH\nFIELD OUTPOST", AMBER, 64, Vector3.new(0, 1, 0))
-
-	-- NPC: Ranger Arden
-	local npcFolder = folder("NPCs")
-	local npc = Instance.new("Model")
-	npc.Name = "RangerArden"
-	npc.Parent = npcFolder
-	local torso = part(npc, "Torso", Vector3.new(3.6, 4.2, 2.2), base * CFrame.new(6, 3.2, -10), Color3.fromRGB(52, 78, 74), Enum.Material.Fabric)
-	local head = part(npc, "Head", Vector3.new(2.2, 2.2, 2.2), base * CFrame.new(6, 6.5, -10), Color3.fromRGB(214, 176, 142), Enum.Material.SmoothPlastic)
-	noCollide(part(npc, "Hat", Vector3.new(3.2, 0.5, 3.2), base * CFrame.new(6, 7.7, -10), AMBER, Enum.Material.Fabric))
-	part(npc, "LegA", Vector3.new(1.2, 3, 1.2), base * CFrame.new(5, 1.2, -10), Color3.fromRGB(42, 48, 54), Enum.Material.Fabric)
-	part(npc, "LegB", Vector3.new(1.2, 3, 1.2), base * CFrame.new(7, 1.2, -10), Color3.fromRGB(42, 48, 54), Enum.Material.Fabric)
-	npc.PrimaryPart = torso
-	billboard(head, "RANGER ARDEN", TEAL, 34, Vector3.new(0, 2.4, 0))
-
-	local prompt = Instance.new("ProximityPrompt")
-	prompt.ActionText = "Talk"
-	prompt.ObjectText = "Ranger Arden"
-	prompt.HoldDuration = 0
-	prompt.MaxActivationDistance = 16
-	prompt.RequiresLineOfSight = false
-	prompt.Parent = torso
-	prompt.Triggered:Connect(function(player)
-		if talkHandler then
-			talkHandler(player, { command = "talk" })
-		end
-	end)
-
-	-- Zone gates: signs that name the two dig zones.
-	local fieldsSign = part(parent, "FieldsSign", Vector3.new(1, 6, 10), base * CFrame.new(-52, 4, -60), STONE_DARK, Enum.Material.Metal)
-	noCollide(fieldsSign)
-	billboard(fieldsSign, "SURVEY FIELDS", TEAL, 32, Vector3.new(0, 2, 0))
-	local creekSign = part(parent, "CreekSign", Vector3.new(1, 6, 10), base * CFrame.new(66, 4, 70), STONE_DARK, Enum.Material.Metal)
-	noCollide(creekSign)
-	billboard(creekSign, "CREEK DIG", AMBER, 32, Vector3.new(0, 2, 0))
-end
-
-local function buildCreek(parent)
-	local water = part(parent, "CreekWater", Vector3.new(150, 1.2, 120), CFrame.new(214, 0.2, 224), Color3.fromRGB(52, 108, 130), Enum.Material.Water)
-	water.CanCollide = false
-	water.Transparency = 0.25
-	local bank = part(parent, "CreekBank", Vector3.new(210, 1, 170), CFrame.new(200, 0.5, 220), Color3.fromRGB(120, 132, 96), Enum.Material.Ground)
-	bank.CanCollide = true
 end
 
 function MeadowlandsBuilder.SetTalkHandler(handler)
@@ -9048,57 +9246,11 @@ function MeadowlandsBuilder.Build()
 	model.Name = "Meadowlands"
 	model.Parent = regionsFolder
 
-	-- Ground and edge hills
-	local ground = part(model, "Ground", Vector3.new(820, 4, 820), CFrame.new(0, -2, 0), GRASS, Enum.Material.Grass)
-	ground.CanCollide = true
+	local terrain, spots = TerrainBuilder.Build(model, WorldState.sites)
+	terrain.Name = "Terrain"
+	OutpostSite.Build(model, talkHandler, spots)
 
-	local hillSpots = {
-		{ -330, -280 }, { -300, 40 }, { -260, 300 }, { 20, -340 }, { 330, -200 },
-		{ 330, 20 }, { 300, 320 }, { -40, 330 }, { -180, -330 }, { 140, -320 },
-	}
-	for _, spot in ipairs(hillSpots) do
-		hill(model, spot[1], spot[2], 34 + random:NextNumber() * 18)
-	end
-
-	-- Paved path from the outpost to the creek
-	for step = 1, 12 do
-		local t = step / 12
-		local x = 26 + t * 120
-		local z = 30 + t * 126
-		local tile = part(model, "Path", Vector3.new(9, 0.4, 9), CFrame.new(x, 0.3, z) * CFrame.Angles(0, math.rad(t * 30), 0), SAND, Enum.Material.Sand)
-		tile.CanCollide = false
-	end
-
-	-- Ruins and trees
-	ruin(model, -186, -182, 12)
-	ruin(model, 196, 132, 48)
-	ruin(model, 262, 300, 76)
-	ruin(model, -110, -252, 28)
-	for index = 1, 26 do
-		local angle = random:NextNumber() * math.pi * 2
-		local radius = 110 + random:NextNumber() * 270
-		local x = math.cos(angle) * radius
-		local z = math.sin(angle) * radius
-		if math.abs(x) > 40 or math.abs(z) > 40 then
-			tree(model, x, z)
-		end
-	end
-
-	buildCreek(model)
-	buildOutpost(model)
-
-	-- Border posts make the region readable from a distance.
-	for post = 0, 7 do
-		local angle = math.rad(post * 45)
-		local x = math.cos(angle) * 395
-		local z = math.sin(angle) * 395
-		local pole = part(model, "BorderPost", Vector3.new(1.4, 26, 1.4), CFrame.new(x, 13, z), SLATE, Enum.Material.Metal)
-		pole.CanCollide = false
-		local lamp = part(model, "BorderLamp", Vector3.new(2.4, 2.4, 2.4), CFrame.new(x, 26, z) * CFrame.Angles(math.rad(45), 0, math.rad(45)), AMBER, Enum.Material.Neon)
-		lamp.CanCollide = false
-	end
-
-	-- Discovery sites
+	-- Discovery sites sit on the flattened ground beside the path.
 	local siteFolder = folder("DiscoverySites")
 	for _, site in ipairs(WorldState.sites) do
 		site.model = SiteBuilder.Build(site, siteFolder)
@@ -9114,89 +9266,123 @@ return MeadowlandsBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="64">
+      <Item class="ModuleScript" referent="68">
         <Properties>
           <string name="Name">OutpostBuilder</string>
           <string name="Source"><![CDATA[--!nocheck
--- OutpostBuilder: builds the player's personal plot and station models from
--- parts only. Eight plots sit in a ring around the shared outpost.
--- Plot index is derived from UserId so a returning player keeps the same plot.
+-- OutpostBuilder: builds the player's personal plot. The plot is a raised
+-- stone platform with a stepped edge, a lamp at each corner and eight real
+-- station structures from StationKit. Labels are invisible anchors; the
+-- client draws one BillboardGui per station, only when the player is close.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 
 local Outpost = require(ReplicatedStorage.Config.Outpost)
 local PlayerData = require(script.Parent.Parent.Services.PlayerDataService)
+local Layout = require(script.Parent.OutpostLayout)
+local BuildKit = require(script.Parent.BuildKit)
+local StationKit = require(script.Parent.StationKit)
 
 local OutpostBuilder = {}
 local plots = {} -- [userId] = Model
+local spinning = false
 
-local PLOT_RADIUS = 92
-local PLOT_COUNT = 8
+local TOP = Layout.PlotTop
+local SPACING = Layout.StationSpacing
 
-local function part(parent, name, size, cframe, color, material, shape)
-	local instance = Instance.new("Part")
-	instance.Name = name
-	instance.Size = size
-	instance.CFrame = cframe
-	instance.Color = color
-	instance.Material = material or Enum.Material.SmoothPlastic
-	instance.Anchored = true
-	instance.CanCollide = true
-	instance.TopSurface = Enum.SurfaceType.Smooth
-	instance.BottomSurface = Enum.SurfaceType.Smooth
-	if shape then
-		instance.Shape = shape
-	end
-	instance.Parent = parent
-	return instance
+local function p(parent, name, size, cframe, key, options)
+	return BuildKit.part(parent, name, size, cframe, key, options)
 end
 
 function OutpostBuilder.PlotIndex(userId)
-	return (math.abs(userId) % PLOT_COUNT) + 1
+	return Layout.PlotIndex(userId)
 end
 
 function OutpostBuilder.PlotCFrame(userId)
-	local index = OutpostBuilder.PlotIndex(userId)
-	local angle = math.rad((index - 1) * (360 / PLOT_COUNT))
-	local x = math.cos(angle) * PLOT_RADIUS
-	local z = math.sin(angle) * PLOT_RADIUS
-	return CFrame.new(x, 0, z) * CFrame.Angles(0, -angle, 0)
+	return Layout.PlotCFrame(userId)
 end
 
-local function label(part, text, color)
-	local billboard = Instance.new("BillboardGui")
-	billboard.Size = UDim2.fromOffset(220, 44)
-	billboard.StudsOffset = Vector3.new(0, 7, 0)
-	billboard.AlwaysOnTop = false
-	billboard.MaxDistance = 120
-	billboard.Parent = part
-
-	local textLabel = Instance.new("TextLabel")
-	textLabel.Size = UDim2.fromScale(1, 1)
-	textLabel.BackgroundTransparency = 1
-	textLabel.Font = Enum.Font.Arcade
-	textLabel.TextSize = 14
-	textLabel.TextColor3 = color
-	textLabel.TextStrokeTransparency = 0.45
-	textLabel.Text = text
-	textLabel.Parent = billboard
-	return textLabel
+local function slotOffset(index)
+	local column = (index - 1) % 3 - 1
+	local row = math.floor((index - 1) / 3) - 1
+	return Vector3.new(column * SPACING, 0, row * SPACING)
 end
 
-local function buildStation(plot, def, level, offset)
-	local station = Instance.new("Model")
-	station.Name = "Station_" .. def.id
-	station.Parent = plot
+local function buildPlatform(model, plotCFrame, displayName)
+	-- A deep skirt buries the platform into the terrain, so it never floats.
+	p(model, "PlotSkirt", Vector3.new(52, 5, 52), plotCFrame * CFrame.new(0, -1.4, 0), "StoneDark", { canQuery = false })
+	p(model, "PlotTier", Vector3.new(50, 0.8, 50), plotCFrame * CFrame.new(0, 0.6, 0), "Stone")
+	p(model, "PlotFloor", Vector3.new(46, 0.6, 46), plotCFrame * CFrame.new(0, TOP - 0.3, 0), "Gravel")
+	for _, side in ipairs({ { 0, 23.4, 47 }, { 0, -23.4, 47 } }) do
+		p(model, "PlotLip", Vector3.new(side[3], 0.7, 1.2), plotCFrame * CFrame.new(side[1], TOP + 0.1, side[2]), "StoneDark")
+	end
+	for _, side in ipairs({ { 23.4, 0 }, { -23.4, 0 } }) do
+		p(model, "PlotLipSide", Vector3.new(1.2, 0.7, 47), plotCFrame * CFrame.new(side[1], TOP + 0.1, side[2]), "StoneDark")
+	end
 
-	local base = CFrame.new(offset) * CFrame.Angles(0, math.rad(offset.X * 1.6), 0)
-	part(station, "Pad", Vector3.new(9, 0.6, 9), base * CFrame.new(0, 0.3, 0), Color3.fromRGB(46, 53, 62), Enum.Material.Slate)
-	local height = 2.2 + level * 1.5
-	local tower = part(station, "Tower", Vector3.new(4.4, height, 4.4), base * CFrame.new(0, height / 2 + 0.6, 0), def.color, Enum.Material.SmoothPlastic)
-	local accent = part(station, "Lamp", Vector3.new(2.2, 0.5, 2.2), base * CFrame.new(0, height + 0.9, 0), def.color, Enum.Material.Neon)
-	accent.CanCollide = false
-	part(station, "Trim", Vector3.new(5.2, 0.35, 5.2), base * CFrame.new(0, 1.4, 0), Color3.fromRGB(30, 35, 42), Enum.Material.Metal)
-	local tag = label(accent, string.format("%s  Lv%d", def.name, level), def.color)
-	station.PrimaryPart = tower
-	return station, tag
+	-- Gravel patches and the walkway from the plot edge to the middle.
+	for index, spot in ipairs({ { -18, 16 }, { 18, 16 }, { -18, -16 } }) do
+		p(model, "PlotGravel", Vector3.new(8, 0.08, 6), plotCFrame * CFrame.new(spot[1], TOP + 0.05, spot[2]) * CFrame.Angles(0, math.rad(index * 23), 0), "Dirt", {
+			canCollide = false,
+			canQuery = false,
+		})
+	end
+	for index = 1, 5 do
+		p(model, "PlotPath", Vector3.new(4, 0.12, 1.9), plotCFrame * CFrame.new(0, TOP + 0.07, 20 - index * 3.2), "Path", { canQuery = false })
+	end
+
+	-- Lamps and planters give the plot depth at arm's length.
+	for index, spot in ipairs({ { -20, 20 }, { 20, 20 }, { -20, -20 }, { 20, -20 } }) do
+		p(model, "PlotLampBase", Vector3.new(2, 0.6, 2), plotCFrame * CFrame.new(spot[1], TOP + 0.3, spot[2]), "StoneDark")
+		p(model, "PlotLampPost", Vector3.new(0.4, 6.4, 0.4), plotCFrame * CFrame.new(spot[1], TOP + 3.8, spot[2]), "Metal", { reflectance = 0.15 })
+		local head = p(model, "PlotLampHead", Vector3.new(0.9, 1.2, 0.9), plotCFrame * CFrame.new(spot[1], TOP + 7.2, spot[2]), "NeonAmber")
+		head.CanCollide = false
+	end
+	for _, spot in ipairs({ { -20, 4 }, { 20, 4 }, { -20, -6 }, { 20, -6 } }) do
+		p(model, "PlotPlanter", Vector3.new(3.4, 1.1, 3.4), plotCFrame * CFrame.new(spot[1], TOP + 0.55, spot[2]), "Stone")
+		p(model, "PlotSoil", Vector3.new(2.8, 0.2, 2.8), plotCFrame * CFrame.new(spot[1], TOP + 1.15, spot[2]), "Dirt", { canCollide = false })
+		BuildKit.ball(model, "PlotShrub", Vector3.new(2.6, 1.9, 2.6), plotCFrame * CFrame.new(spot[1], TOP + 1.9, spot[2]), "GrassDark", { canCollide = false })
+	end
+
+	-- Banner in the middle of the plot.
+	p(model, "BannerPost", Vector3.new(0.7, 8, 0.7), plotCFrame * CFrame.new(0, TOP + 4, 0), "Timber")
+	local board = p(model, "PlotSign", Vector3.new(8, 2, 0.35), plotCFrame * CFrame.new(0, TOP + 8, 0), "WoodDark")
+	BuildKit.signFace(board, Enum.NormalId.Front, (displayName or "Your") .. "'s Outpost", {
+		color = Color3.fromRGB(242, 168, 74),
+		font = Enum.Font.GothamBold,
+	})
+	p(model, "BannerCap", Vector3.new(8.6, 0.4, 0.9), plotCFrame * CFrame.new(0, TOP + 9.2, 0) * CFrame.Angles(math.rad(-8), 0, 0), "Slate")
+end
+
+local function buildStation(model, def, level, index, plotCFrame)
+	local offset = slotOffset(index)
+	local station = StationKit.Build(model, def, level, plotCFrame * CFrame.new(offset.X, TOP, offset.Z))
+	return station
+end
+
+local function cleanupFans()
+	for index = #StationKit.Fans, 1, -1 do
+		local fan = StationKit.Fans[index]
+		if not fan.part or not fan.part.Parent then
+			table.remove(StationKit.Fans, index)
+		end
+	end
+end
+
+local function startFans()
+	if spinning then
+		return
+	end
+	spinning = true
+	RunService.Heartbeat:Connect(function(delta)
+		cleanupFans()
+		for _, fan in ipairs(StationKit.Fans) do
+			local part = fan.part
+			if part and part.Parent then
+				part.CFrame = part.CFrame * CFrame.Angles(0, 0, delta * fan.speed)
+			end
+		end
+	end)
 end
 
 function OutpostBuilder.Build(player)
@@ -9205,28 +9391,32 @@ function OutpostBuilder.Build(player)
 		return
 	end
 	OutpostBuilder.Clear(player)
+
 	local model = Instance.new("Model")
 	model.Name = "Plot_" .. player.UserId
 	model.Parent = game:GetService("Workspace").OutpostTemplates
 	plots[player.UserId] = model
 
 	local plotCFrame = OutpostBuilder.PlotCFrame(player.UserId)
-	part(model, "Floor", Vector3.new(30, 1, 30), plotCFrame * CFrame.new(0, 0.5, 0), Color3.fromRGB(58, 66, 76), Enum.Material.Slate)
-	part(model, "Frame", Vector3.new(31, 0.4, 31), plotCFrame * CFrame.new(0, 1.1, 0), Color3.fromRGB(38, 45, 54), Enum.Material.Metal)
-	local signPost = part(model, "SignPost", Vector3.new(12, 0.8, 0.8), plotCFrame * CFrame.new(0, 3, -14), Color3.fromRGB(32, 38, 46), Enum.Material.Metal)
-	signPost.CanCollide = false
-	label(signPost, player.DisplayName .. "'s Outpost", Color3.fromRGB(242, 166, 59))
+	buildPlatform(model, plotCFrame, player.DisplayName)
 
 	local index = 0
 	for _, id in ipairs(Outpost.order) do
 		local def = Outpost.get(id)
 		local level = data.outpost.stations[id] or 1
-		local column = index % 3
-		local row = math.floor(index / 3)
-		local offset = Vector3.new((column - 1) * 9.5, 0, (row - 1) * 9.5)
-		buildStation(model, def, level, offset)
 		index = index + 1
+		if def then
+			buildStation(model, def, level, index, plotCFrame)
+		end
 	end
+
+	-- Supply crates beside the workshop slot.
+	for crate = 1, 3 do
+		p(model, "Crate", Vector3.new(2.2, 2.2, 2.2), plotCFrame * CFrame.new(-3.2 + crate * 1.1, TOP + 1.1, 21.4), "WoodPlanks")
+	end
+	p(model, "Barrel", Vector3.new(2, 2, 2), plotCFrame * CFrame.new(6.6, TOP + 1, 21.4) * CFrame.Angles(0, 0, math.rad(90)), "Wood")
+
+	startFans()
 end
 
 function OutpostBuilder.Refresh(player, stationId)
@@ -9240,7 +9430,6 @@ function OutpostBuilder.Refresh(player, stationId)
 	if not def then
 		return
 	end
-	-- Find the station's slot so the rebuilt model lands in the same place.
 	local slot = 1
 	for index, id in ipairs(Outpost.order) do
 		if id == stationId then
@@ -9251,10 +9440,8 @@ function OutpostBuilder.Refresh(player, stationId)
 	if existing then
 		existing:Destroy()
 	end
-	local column = (slot - 1) % 3
-	local row = math.floor((slot - 1) / 3)
 	local level = data.outpost.stations[stationId] or 1
-	buildStation(model, def, level, Vector3.new((column - 1) * 9.5, 0, (row - 1) * 9.5))
+	buildStation(model, def, level, slot, OutpostBuilder.PlotCFrame(player.UserId))
 end
 
 function OutpostBuilder.Clear(player)
@@ -9282,7 +9469,349 @@ return OutpostBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="65">
+      <Item class="ModuleScript" referent="69">
+        <Properties>
+          <string name="Name">OutpostLayout</string>
+          <string name="Source"><![CDATA[--!nocheck
+-- OutpostLayout: one place for the outpost measurements that the world
+-- builder, the plot builder and the spawn code all need. Keeping them here
+-- stops the door, the spawn and the path from drifting apart.
+local OutpostLayout = {}
+
+-- Shared outpost -----------------------------------------------------------
+OutpostLayout.PlatformTop = 2
+OutpostLayout.PlatformSize = 66
+OutpostLayout.BuildingCenter = Vector3.new(0, 2, -24)
+OutpostLayout.DoorPosition = Vector3.new(0, 2, -13)
+OutpostLayout.SpawnPosition = Vector3.new(0, 6, 12) -- 25 studs in front of the door
+OutpostLayout.SpawnLookAt = Vector3.new(0, 7, -13)
+
+-- Personal plot ring -------------------------------------------------------
+OutpostLayout.PlotRadius = 96
+OutpostLayout.PlotCount = 8
+OutpostLayout.PlotSize = 48
+OutpostLayout.PlotTop = 1.4
+OutpostLayout.StationSpacing = 15.5
+
+-- Labels -------------------------------------------------------------------
+-- One BillboardGui per station, shown only when the player is this close.
+OutpostLayout.StationLabelDistance = 20
+OutpostLayout.NpcLabelDistance = 30
+OutpostLayout.LabelMinStuds = 4 -- never two labels closer than this on screen
+OutpostLayout.StationLabelStuds = Vector2.new(6, 1.4)
+
+-- Terrain ----------------------------------------------------------------
+OutpostLayout.TileSize = 24
+OutpostLayout.WorldExtent = 408
+OutpostLayout.FlattenOutpostRadius = 52
+OutpostLayout.FlattenPlotRadius = 30
+OutpostLayout.FlattenSiteRadius = 13
+
+function OutpostLayout.PlotIndex(userId)
+	return (math.abs(userId) % OutpostLayout.PlotCount) + 1
+end
+
+function OutpostLayout.PlotCFrame(userId)
+	local index = OutpostLayout.PlotIndex(userId)
+	local angle = math.rad((index - 1) * (360 / OutpostLayout.PlotCount))
+	local x = math.cos(angle) * OutpostLayout.PlotRadius
+	local z = math.sin(angle) * OutpostLayout.PlotRadius
+	return CFrame.new(x, 0, z) * CFrame.Angles(0, -angle, 0)
+end
+
+-- The eight plot centres, used to keep the ground flat under every plot.
+function OutpostLayout.PlotCenters()
+	local out = {}
+	for index = 1, OutpostLayout.PlotCount do
+		local angle = math.rad((index - 1) * (360 / OutpostLayout.PlotCount))
+		table.insert(out, Vector3.new(math.cos(angle) * OutpostLayout.PlotRadius, 0, math.sin(angle) * OutpostLayout.PlotRadius))
+	end
+	return out
+end
+
+return OutpostLayout
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="70">
+        <Properties>
+          <string name="Name">OutpostSite</string>
+          <string name="Source"><![CDATA[--!nocheck
+-- OutpostSite: the shared outpost as a place, not a slab. A stepped stone
+-- platform, a main building with a real doorway, roof, chimney and glass
+-- windows, a wooden sign over the door, lamps, planters, a path and the two
+-- zone signboards. Every part rests on the ground or on the part below it.
+local BuildKit = require(script.Parent.BuildKit)
+local WorldPalette = require(script.Parent.WorldPalette)
+local Layout = require(script.Parent.OutpostLayout)
+local TerrainBuilder = require(script.Parent.TerrainBuilder)
+
+local OutpostSite = {}
+
+local TOP = Layout.PlatformTop
+
+local function p(parent, name, size, cframe, key, options)
+	return BuildKit.part(parent, name, size, cframe, key, options)
+end
+
+local function buildPlatform(parent)
+	-- Three stepped tiers, widest at the bottom, so the platform edge reads.
+	p(parent, "TierBase", Vector3.new(80, 0.6, 80), CFrame.new(0, 0.3, 0), "StoneDark")
+	p(parent, "TierMid", Vector3.new(73, 0.6, 73), CFrame.new(0, 0.9, 0), "Stone")
+	p(parent, "Platform", Vector3.new(66, 2.2, 66), CFrame.new(0, TOP - 1.1, 0), "Stone")
+	p(parent, "PlatformTop", Vector3.new(66, 0.2, 66), CFrame.new(0, TOP - 0.1, 0), "Gravel")
+
+	-- Stone lip around the top edge.
+	p(parent, "LipFrontLeft", Vector3.new(23, 0.9, 1.4), CFrame.new(-22.5, TOP + 0.2, 33.4), "StoneDark")
+	p(parent, "LipFrontRight", Vector3.new(23, 0.9, 1.4), CFrame.new(22.5, TOP + 0.2, 33.4), "StoneDark")
+	p(parent, "LipBack", Vector3.new(68, 0.9, 1.4), CFrame.new(0, TOP + 0.2, -33.4), "StoneDark")
+	p(parent, "LipLeft", Vector3.new(1.4, 0.9, 68), CFrame.new(-33.4, TOP + 0.2, 0), "StoneDark")
+	p(parent, "LipRight", Vector3.new(1.4, 0.9, 68), CFrame.new(33.4, TOP + 0.2, 0), "StoneDark")
+
+	-- Front steps down to the field, on a stone footing.
+	p(parent, "StepFooting", Vector3.new(20, 1.2, 6.4), CFrame.new(0, 0.6, 36.4), "StoneDark")
+	for index = 1, 3 do
+		local width = 20
+		local depth = 1.8
+		p(parent, "Step", Vector3.new(width, 0.7, depth), CFrame.new(0, TOP - index * 0.55 + 0.35, 33.6 + index * depth), "Stone")
+	end
+
+	-- Gravel patches break up the platform surface.
+	for index, spot in ipairs({ { -20, 20 }, { 20, 20 }, { -22, -10 }, { 18, 14 } }) do
+		p(parent, "Gravel", Vector3.new(9, 0.08, 7), CFrame.new(spot[1], TOP + 0.06, spot[2]) * CFrame.Angles(0, math.rad(index * 17), 0), "Gravel", {
+			canCollide = false,
+			canQuery = false,
+		})
+	end
+
+	-- Paved path from the spawn to the door.
+	for index = 1, 12 do
+		local z = 13 - index * 2
+		p(parent, "PathTile", Vector3.new(4.6, 0.14, 1.9), CFrame.new(0, TOP + 0.09, z), "Path", {
+			canQuery = false,
+		})
+	end
+end
+
+local function buildBuilding(parent)
+	local base = CFrame.new(0, TOP, -22)
+	p(parent, "BuildingFloor", Vector3.new(28, 0.6, 20), base * CFrame.new(0, 0.3, 0), "WoodPlanks")
+	p(parent, "DoorMat", Vector3.new(5, 0.1, 2.4), CFrame.new(0, TOP + 0.08, -11.2), "Cloth", { canCollide = false })
+
+	-- Walls. The front wall is split so the doorway is a real opening.
+	p(parent, "BackWall", Vector3.new(28, 9, 1), base * CFrame.new(0, 5.1, -10), "Wood")
+	p(parent, "LeftWall", Vector3.new(1, 9, 20), base * CFrame.new(-13.5, 5.1, 0), "WoodPlanks")
+	p(parent, "RightWall", Vector3.new(1, 9, 20), base * CFrame.new(13.5, 5.1, 0), "WoodPlanks")
+	p(parent, "FrontLeft", Vector3.new(10, 9, 1), base * CFrame.new(-8.5, 5.1, 10), "WoodPlanks")
+	p(parent, "FrontRight", Vector3.new(10, 9, 1), base * CFrame.new(8.5, 5.1, 10), "WoodPlanks")
+	p(parent, "DoorHeader", Vector3.new(7, 1.8, 1), base * CFrame.new(0, 9.3, 10), "WoodPlanks")
+
+	-- Timber corner posts and a sill.
+	for _, corner in ipairs({ { -13.5, 10 }, { 13.5, 10 }, { -13.5, -10 }, { 13.5, -10 } }) do
+		p(parent, "CornerPost", Vector3.new(1.3, 9.6, 1.3), base * CFrame.new(corner[1], 5.2, corner[2]), "Timber")
+	end
+	p(parent, "DoorFrameLeft", Vector3.new(0.7, 7.2, 1.4), base * CFrame.new(-3.3, 3.9, 10), "Timber")
+	p(parent, "DoorFrameRight", Vector3.new(0.7, 7.2, 1.4), base * CFrame.new(3.3, 3.9, 10), "Timber")
+	p(parent, "DoorFrameTop", Vector3.new(7.4, 0.7, 1.4), base * CFrame.new(0, 7.15, 10), "Timber")
+	p(parent, "Threshold", Vector3.new(7.4, 0.3, 2), base * CFrame.new(0, 0.7, 11), "Stone")
+
+	-- Glass windows with wooden frames.
+	local function window(center, size, name)
+		p(parent, name, size, center, "Glass", { transparency = 0.5, reflectance = 0.1 })
+		p(parent, name .. "FrameTop", Vector3.new(size.X + 0.5, 0.45, size.Z + 0.5), center * CFrame.new(0, size.Y / 2 + 0.2, 0), "Timber")
+		p(parent, name .. "FrameBottom", Vector3.new(size.X + 0.5, 0.45, size.Z + 0.5), center * CFrame.new(0, -size.Y / 2 - 0.2, 0), "Timber")
+	end
+	for side = -1, 1, 2 do
+		window(base * CFrame.new(side * 9.4, 6.1, 10.1), Vector3.new(4.2, 3.2, 0.3), "FrontWindow")
+		window(base * CFrame.new(side * 13.6, 6.1, -3), Vector3.new(0.3, 3.2, 4.2), "SideWindow")
+	end
+
+	-- Gabled roof with an overhang and a ridge beam.
+	local roofFront = p(parent, "RoofFront", Vector3.new(31, 0.7, 13), base * CFrame.new(0, 12.2, 4.1) * CFrame.Angles(math.rad(25), 0, 0), "Slate")
+	roofFront.CastShadow = true
+	p(parent, "RoofBack", Vector3.new(31, 0.7, 13), base * CFrame.new(0, 12.2, -4.1) * CFrame.Angles(math.rad(-25), 0, 0), "Slate")
+	p(parent, "RidgeBeam", Vector3.new(31, 0.7, 1.2), base * CFrame.new(0, 14.4, 0), "WoodDark")
+	for _, x in ipairs({ -12.5, 0, 12.5 }) do
+		p(parent, "Gable", Vector3.new(0.9, 4.4, 19), base * CFrame.new(x, 11.5, 0), "WoodDark")
+	end
+
+	-- Chimney with a cap.
+	p(parent, "Chimney", Vector3.new(3, 7, 3), base * CFrame.new(-9, 13.4, -6), "StoneDark")
+	p(parent, "ChimneyCap", Vector3.new(3.6, 0.5, 3.6), base * CFrame.new(-9, 17.1, -6), "Stone")
+
+	-- Porch posts and a small porch roof over the door.
+	for side = -1, 1, 2 do
+		p(parent, "PorchPost", Vector3.new(0.7, 8.8, 0.7), base * CFrame.new(side * 4.4, 4.6, 11.6), "Timber")
+	end
+	local porchRoof = p(parent, "PorchRoof", Vector3.new(11, 0.4, 5), base * CFrame.new(0, 8.8, 11.4) * CFrame.Angles(math.rad(9), 0, 0), "Slate")
+	porchRoof.CanCollide = false
+
+	-- The wooden sign over the door.
+	local sign = p(parent, "OutpostSign", Vector3.new(13, 3, 0.6), base * CFrame.new(0, 11.6, 11.1) * CFrame.Angles(math.rad(-4), 0, 0), "WoodDark")
+	BuildKit.signFace(sign, Enum.NormalId.Front, "RELIC RUSH\\nFIELD OUTPOST", { color = WorldPalette.Amber })
+	for side = -1, 1, 2 do
+		p(parent, "SignPost", Vector3.new(0.5, 2.2, 0.5), base * CFrame.new(side * 5.6, 9.9, 11.1), "Timber")
+		local signLamp = p(parent, "SignLamp", Vector3.new(0.6, 0.4, 0.4), base * CFrame.new(side * 5.6, 11, 11.4), "NeonAmber", { canCollide = false })
+		BuildKit.light(signLamp, WorldPalette.WarmWhite, 0.8, 14)
+	end
+
+	-- Inside: a rug, a desk, a shelf, crates and one warm lantern.
+	p(parent, "Rug", Vector3.new(9, 0.1, 7), base * CFrame.new(0, 0.75, 2), "Cloth", { canCollide = false })
+	p(parent, "Desk", Vector3.new(6, 0.4, 2.6), base * CFrame.new(7.5, 3, -6), "Wood")
+	for _, leg in ipairs({ { 5.2, -4.9 }, { 9.8, -4.9 }, { 5.2, -7.1 }, { 9.8, -7.1 } }) do
+		p(parent, "DeskLeg", Vector3.new(0.4, 2.4, 0.4), base * CFrame.new(leg[1], 1.8, leg[2]), "WoodDark")
+	end
+	p(parent, "DeskLamp", Vector3.new(0.8, 1.2, 0.8), base * CFrame.new(8.8, 3.8, -6), "NeonAmber")
+	BuildKit.light(parent:FindFirstChild("DeskLamp"), WorldPalette.WarmWhite, 1, 16)
+	p(parent, "Shelf", Vector3.new(9, 0.4, 1.6), base * CFrame.new(-4, 4, -9), "WoodDark")
+	for index = -1, 1 do
+		p(parent, "ShelfRelic", Vector3.new(0.9, 0.9, 0.9), base * CFrame.new(-5.5 + (index + 1) * 1.6, 4.5, -9), index == 0 and "NeonTeal" or "NeonAmber")
+	end
+	p(parent, "CrateBox", Vector3.new(2.6, 2.6, 2.6), base * CFrame.new(-9, 1.9, -6), "WoodPlanks")
+	p(parent, "CrateBox2", Vector3.new(2.6, 2.6, 2.6), base * CFrame.new(-9, 4.5, -6), "WoodPlanks")
+end
+
+local function buildLights(parent)
+	-- Six lamp posts, each lighting the base of its own post.
+	local spots = {
+		{ -20, 22 }, { 20, 22 }, { -24, 2 }, { 24, 2 }, { -14, -26 }, { 14, -26 },
+	}
+	for _, spot in ipairs(spots) do
+		p(parent, "LampPlinth", Vector3.new(2.6, 0.7, 2.6), CFrame.new(spot[1], TOP + 0.35, spot[2]), "StoneDark")
+		p(parent, "LampPost", Vector3.new(0.45, 7.4, 0.45), CFrame.new(spot[1], TOP + 4.4, spot[2]), "Metal", { reflectance = 0.15 })
+		local toward = spot[2] >= 0 and 1 or -1
+		p(parent, "LampArm", Vector3.new(0.35, 0.35, 1.6), CFrame.new(spot[1], TOP + 8, spot[2] + toward * 0.6), "Metal", { reflectance = 0.15 })
+		local head = p(parent, "LampHead", Vector3.new(1.1, 1.4, 1.1), CFrame.new(spot[1], TOP + 7.5, spot[2] + toward * 1.2), "NeonAmber")
+		head.CanCollide = false
+		BuildKit.light(head, WorldPalette.WarmWhite, 1.3, 22)
+	end
+end
+
+local function buildPlanters(parent)
+	for index, spot in ipairs({ { -14, 28 }, { 14, 28 }, { -28, 14 }, { 28, 14 }, { -28, -2 }, { 28, -2 } }) do
+		p(parent, "Planter", Vector3.new(4.2, 1.3, 4.2), CFrame.new(spot[1], TOP + 0.65, spot[2]), "Stone")
+		p(parent, "Soil", Vector3.new(3.6, 0.2, 3.6), CFrame.new(spot[1], TOP + 1.35, spot[2]), "Dirt", { canCollide = false })
+		BuildKit.ball(parent, "Shrub", Vector3.new(3, 2.2, 3), CFrame.new(spot[1], TOP + 2.2, spot[2]) * CFrame.Angles(0, math.rad(index * 31), 0), "GrassDark", { canCollide = false })
+		BuildKit.ball(parent, "ShrubTop", Vector3.new(2, 1.6, 2), CFrame.new(spot[1] + 0.4, TOP + 3.1, spot[2] - 0.3), "Grass", { canCollide = false })
+	end
+end
+
+local function buildSupplyYard(parent)
+	p(parent, "YardCrateA", Vector3.new(2.4, 2.4, 2.4), CFrame.new(22, TOP + 1.2, 8), "WoodPlanks")
+	p(parent, "YardCrateB", Vector3.new(2.4, 2.4, 2.4), CFrame.new(24.6, TOP + 1.2, 8), "WoodPlanks")
+	p(parent, "YardCrateC", Vector3.new(2.4, 2.4, 2.4), CFrame.new(22, TOP + 3.6, 8), "WoodPlanks")
+	p(parent, "YardCrateD", Vector3.new(2.4, 2.4, 2.4), CFrame.new(24.6, TOP + 1.2, 10.6), "WoodPlanks")
+	for index = 1, 3 do
+		BuildKit.cylinder(parent, "YardBarrel", Vector3.new(2.2, 2.2, 2.2), CFrame.new(19.6, TOP + 1.1, 12 + index * 2.1) * CFrame.Angles(0, 0, math.rad(90)), "Wood")
+	end
+	p(parent, "YardAnvil", Vector3.new(2.4, 1.4, 1.2), CFrame.new(-24, TOP + 0.7, 8), "MetalDark", { reflectance = 0.2 })
+	p(parent, "YardBench", Vector3.new(6, 0.5, 2), CFrame.new(-26, TOP + 1.7, 13), "Wood")
+	for _, x in ipairs({ -28, -24 }) do
+		p(parent, "YardBenchLeg", Vector3.new(0.4, 1.4, 1.4), CFrame.new(x, TOP + 0.9, 13), "MetalDark")
+	end
+end
+
+local function buildBeacon(parent)
+	p(parent, "BeaconBase", Vector3.new(3, 1, 3), CFrame.new(-28, TOP + 0.5, -28), "StoneDark")
+	p(parent, "BeaconPole", Vector3.new(0.7, 20, 0.7), CFrame.new(-28, TOP + 11, -28), "Metal", { reflectance = 0.2 })
+	local lamp = p(parent, "BeaconLamp", Vector3.new(2.4, 2.4, 2.4), CFrame.new(-28, TOP + 21.2, -28) * CFrame.Angles(math.rad(45), 0, math.rad(45)), "NeonAmber")
+	lamp.CanCollide = false
+	BuildKit.light(lamp, WorldPalette.Amber, 1.6, 26)
+end
+
+local function buildNpc(parent, talkHandler)
+	local npc = Instance.new("Model")
+	npc.Name = "RangerArden"
+	npc.Parent = parent
+
+	local base = CFrame.new(9, TOP, 2) * CFrame.Angles(0, math.rad(-24), 0)
+	local torso = p(npc, "Torso", Vector3.new(3.4, 4.2, 2.1), base * CFrame.new(0, 3.6, 0), "Cloth")
+	torso.Color = Color3.fromRGB(52, 78, 74)
+	p(npc, "Head", Vector3.new(2.1, 2.1, 2.1), base * CFrame.new(0, 6.7, 0), "Stone")
+	local head = npc:FindFirstChild("Head")
+	head.Color = Color3.fromRGB(214, 176, 142)
+	head.Material = Enum.Material.SmoothPlastic
+	p(npc, "Hat", Vector3.new(3, 0.5, 3), base * CFrame.new(0, 7.9, 0), "WoodDark")
+	p(npc, "HatTop", Vector3.new(1.8, 0.9, 1.8), base * CFrame.new(0, 8.5, 0), "WoodDark")
+	p(npc, "Belt", Vector3.new(3.6, 0.5, 2.3), base * CFrame.new(0, 2.6, 0), "WoodDark")
+	for side = -1, 1, 2 do
+		p(npc, "Arm", Vector3.new(1.1, 3.8, 1.1), base * CFrame.new(side * 2.2, 3.7, 0), "Cloth")
+		p(npc, "Leg", Vector3.new(1.2, 2.6, 1.2), base * CFrame.new(side * 0.8, 1.3, 0), "Cloth")
+		p(npc, "Boot", Vector3.new(1.3, 0.8, 1.6), base * CFrame.new(side * 0.8, 0.4, 0.2), "WoodDark")
+	end
+	p(npc, "Satchel", Vector3.new(1.8, 1.6, 0.8), base * CFrame.new(-1.9, 2.4, -1.1), "Timber")
+	npc.PrimaryPart = torso
+
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.ActionText = "Talk"
+	prompt.ObjectText = "Ranger Arden"
+	prompt.HoldDuration = 0
+	prompt.MaxActivationDistance = 14
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = torso
+	prompt.Triggered:Connect(function(player)
+		if talkHandler then
+			talkHandler(player, { command = "talk" })
+		end
+	end)
+
+	BuildKit.labelAnchor(head, "NpcLabel", base * CFrame.new(0, 1.8, 0), "Ranger Arden", "Field Ranger", "npc", Layout.NpcLabelDistance)
+end
+
+local function buildZoneSign(parent, position, rotation, text, blurb)
+	local ground = position.Y
+	local base = CFrame.new(position.X, ground, position.Z) * CFrame.Angles(0, math.rad(rotation), 0)
+	p(parent, "SignFooting", Vector3.new(12, 2.4, 2.4), base * CFrame.new(0, 0.3, 0), "StoneDark")
+	for side = -1, 1, 2 do
+		p(parent, "SignPostA", Vector3.new(0.6, 9, 0.6), base * CFrame.new(side * 4.4, 4.5, 0), "Timber")
+	end
+	local board = p(parent, "ZoneBoard", Vector3.new(11, 4.2, 0.5), base * CFrame.new(0, 8, 0), "WoodDark")
+	BuildKit.signFace(board, Enum.NormalId.Front, text, { color = WorldPalette.Amber })
+	if blurb then
+		local strip = p(parent, "ZoneStrip", Vector3.new(9, 1.1, 0.4), base * CFrame.new(0, 5.4, 0), "Wood")
+		BuildKit.signFace(strip, Enum.NormalId.Front, blurb, { color = WorldPalette.WarmWhite, font = Enum.Font.Gotham })
+	end
+	p(parent, "SignCap", Vector3.new(12, 0.5, 1.4), base * CFrame.new(0, 10.2, -0.3) * CFrame.Angles(math.rad(-8), 0, 0), "Slate")
+end
+
+local function buildFence(parent)
+	for index = 0, 4 do
+		local x = -28 + index * 14
+		p(parent, "FencePost", Vector3.new(0.6, 2.4, 0.6), CFrame.new(x, TOP + 1.2, -31.6), "Timber")
+	end
+	p(parent, "FenceRail", Vector3.new(58, 0.3, 0.4), CFrame.new(0, TOP + 1.9, -31.6), "WoodPlanks")
+	p(parent, "FenceRailLow", Vector3.new(58, 0.3, 0.4), CFrame.new(0, TOP + 1.1, -31.6), "WoodPlanks")
+end
+
+function OutpostSite.Build(parent, talkHandler, spots)
+	local model = Instance.new("Model")
+	model.Name = "FieldOutpost"
+	model.Parent = parent
+
+	buildPlatform(model)
+	buildBuilding(model)
+	buildLights(model)
+	buildPlanters(model)
+	buildSupplyYard(model)
+	buildBeacon(model)
+	buildFence(model)
+	buildNpc(model, talkHandler)
+
+	-- Zone names live on signboards in the world, never in the air.
+	local fieldsGround = TerrainBuilder.HeightAt(-62, -72, spots)
+	buildZoneSign(model, Vector3.new(-62, fieldsGround, -72), 40, "SURVEY FIELDS", "Easy signals")
+	local creekGround = TerrainBuilder.HeightAt(96, 104, spots)
+	buildZoneSign(model, Vector3.new(96, creekGround, 104), -140, "CREEK DIG", "Wet banks")
+
+	model.PrimaryPart = model:FindFirstChild("Platform")
+	return model
+end
+
+return OutpostSite
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="71">
         <Properties>
           <string name="Name">RegionBuilder</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -9752,7 +10281,7 @@ return RegionBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="66">
+      <Item class="ModuleScript" referent="72">
         <Properties>
           <string name="Name">SiteBuilder</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -9860,34 +10389,20 @@ function SiteBuilder.Build(site, parent)
 	ring.CanQuery = false
 	ring.Parent = model
 
+	local pole = newPart(model, "MarkerPost", Vector3.new(0.3, 4.4, 0.3), baseCFrame * CFrame.new(3, 2.2, -2.4), Color3.fromRGB(96, 102, 110), Enum.Material.Metal)
+	pole.CanQuery = false
+
 	local beacon = Instance.new("Part")
 	beacon.Name = "Beacon"
-	beacon.Size = Vector3.new(0.6, 0.6, 0.6)
-	beacon.CFrame = baseCFrame * CFrame.new(0, 9, 0)
+	beacon.Size = Vector3.new(0.9, 0.9, 0.9)
+	beacon.CFrame = baseCFrame * CFrame.new(3, 4.7, -2.4)
 	beacon.Color = accent
 	beacon.Material = Enum.Material.Neon
 	beacon.Anchored = true
 	beacon.CanCollide = false
 	beacon.CanQuery = false
+	beacon.CastShadow = false
 	beacon.Parent = model
-
-	local billboard = Instance.new("BillboardGui")
-	billboard.Name = "Tag"
-	billboard.Size = UDim2.fromOffset(180, 40)
-	billboard.StudsOffset = Vector3.new(0, 11, 0)
-	billboard.AlwaysOnTop = false
-	billboard.MaxDistance = 140
-	billboard.Parent = beacon
-
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.fromScale(1, 1)
-	label.BackgroundTransparency = 1
-	label.Font = Enum.Font.Arcade
-	label.TextSize = 15
-	label.TextColor3 = accent
-	label.TextStrokeTransparency = 0.4
-	label.Text = def and def.name or site.type
-	label.Parent = billboard
 
 	model.PrimaryPart = beacon
 	return model
@@ -9902,20 +10417,8 @@ function SiteBuilder.Refresh(site)
 	if beacon then
 		beacon.Transparency = site.active and 0 or 1
 	end
-	local tag = beacon and beacon:FindFirstChild("Tag")
-	local label = tag and tag:FindFirstChildWhichIsA("TextLabel")
-	if label then
-		if site.active then
-			local def = SiteTypes.get(site.type)
-			label.Text = def and def.name or site.type
-			label.TextColor3 = def and def.color or Color3.fromRGB(240, 180, 90)
-		else
-			label.Text = "Worked out"
-			label.TextColor3 = Color3.fromRGB(150, 150, 150)
-		end
-	end
 	for _, child in ipairs(model:GetChildren()) do
-		if child:IsA("BasePart") and child.Name ~= "Base" then
+		if child:IsA("BasePart") and child.Name ~= "Base" and child.Name ~= "Beacon" and child.Name ~= "MarkerPost" then
 			child.Transparency = site.active and 0 or 0.65
 		end
 	end
@@ -9925,7 +10428,658 @@ return SiteBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="67">
+      <Item class="ModuleScript" referent="73">
+        <Properties>
+          <string name="Name">StationKit</string>
+          <string name="Source"><![CDATA[--!nocheck
+-- StationKit: one real structure per outpost station, built from parts with
+-- real materials. Each design has a body, a screen or lit panel, a light and a
+-- silhouette that reads from 30 studs away. Every model stays under 120 parts.
+local BuildKit = require(script.Parent.BuildKit)
+local WorldPalette = require(script.Parent.WorldPalette)
+
+local StationKit = {}
+
+-- Fans that OutpostBuilder spins on the server.
+StationKit.Fans = {}
+
+local function p(parent, name, size, cframe, key, options)
+	return BuildKit.part(parent, name, size, cframe, key, options)
+end
+
+local function screen(parent, size, cframe, text, color)
+	local panel = p(parent, "Screen", size, cframe, "MetalDark")
+	BuildKit.signFace(panel, Enum.NormalId.Front, text, {
+		color = color or WorldPalette.Teal,
+		font = Enum.Font.Code,
+	})
+	return panel
+end
+
+local function pad(parent, base)
+	p(parent, "Pad", Vector3.new(12, 0.6, 12), base * CFrame.new(0, 0.3, 0), "StoneDark")
+	p(parent, "PadLip", Vector3.new(12.8, 0.3, 12.8), base * CFrame.new(0, 0.15, 0), "Slate")
+end
+
+local function research_lab(parent, base, level, accent)
+	pad(parent, base)
+	p(parent, "Base", Vector3.new(9.4, 1.4, 9.4), base * CFrame.new(0, 1.3, 0), "WoodDark")
+	p(parent, "BaseTrim", Vector3.new(9.8, 0.3, 9.8), base * CFrame.new(0, 2.05, 0), "Copper", { reflectance = 0.2 })
+	local dome = BuildKit.ball(parent, "Dome", Vector3.new(9, 7.4, 9), base * CFrame.new(0, 3.6, 0), "Metal", { reflectance = 0.15 })
+	dome.CanCollide = true
+	p(parent, "Door", Vector3.new(2.6, 3.4, 0.4), base * CFrame.new(0, 2.3, 4.7), "MetalDark", { reflectance = 0.1 })
+	p(parent, "DoorLamp", Vector3.new(0.9, 0.3, 0.3), base * CFrame.new(0, 4.25, 4.85), "NeonTeal")
+	for side = -1, 1, 2 do
+		p(parent, "Window", Vector3.new(0.3, 1.1, 2.6), base * CFrame.new(side * 4.6, 3, 0), "Glass", {
+			transparency = 0.45,
+			reflectance = 0.1,
+		})
+	end
+	local mast = p(parent, "AntennaMast", Vector3.new(0.4, 8.6, 0.4), base * CFrame.new(2.6, 7.2, -1.4), "Metal", { reflectance = 0.2 })
+	mast.CanCollide = false
+	local dish = BuildKit.cylinder(parent, "Dish", Vector3.new(0.5, 4.6, 4.6), base * CFrame.new(2.6, 11.4, -1.4) * CFrame.Angles(0, math.rad(90), math.rad(24)), "Metal", {
+		reflectance = 0.2,
+	})
+	dish.CanCollide = false
+	p(parent, "DishLamp", Vector3.new(0.5, 0.8, 0.8), base * CFrame.new(2.6, 11.9, -1.4), "NeonTeal")
+	local console = p(parent, "Console", Vector3.new(3, 1.8, 1.4), base * CFrame.new(-2.4, 2.2, 3.4), "Metal", { reflectance = 0.1 })
+	screen(console, Vector3.new(2.4, 1.1, 0.2), base * CFrame.new(-2.4, 2.4, 4.15), "LAB", WorldPalette.Teal)
+	if level >= 2 then
+		p(parent, "AuxBench", Vector3.new(2.4, 1.2, 1.4), base * CFrame.new(-3.4, 1.2, -3.6), "WoodPlanks")
+		p(parent, "AuxVial", Vector3.new(0.6, 1.2, 0.6), base * CFrame.new(-3.4, 2.4, -3.6), "NeonTeal")
+	end
+	if level >= 3 then
+		local dishB = BuildKit.cylinder(parent, "DishB", Vector3.new(0.4, 3, 3), base * CFrame.new(-2.9, 8.4, -2.4) * CFrame.Angles(0, math.rad(90), math.rad(-30)), "Metal", {
+			reflectance = 0.2,
+		})
+		dishB.CanCollide = false
+	end
+	if level >= 4 then
+		local ring = BuildKit.cylinder(parent, "DomeRing", Vector3.new(0.5, 9.6, 9.6), base * CFrame.new(0, 3.1, 0), "NeonTeal")
+		ring.CanCollide = false
+	end
+	BuildKit.light(dome, WorldPalette.Teal, 0.9, 20)
+	BuildKit.labelAnchor(parent, "StationLabel", base * CFrame.new(0, 12.6, 0), "Research Lab", "Level " .. level, "station", 20)
+end
+
+local function appraisal_desk(parent, base, level, accent)
+	pad(parent, base)
+	p(parent, "Counter", Vector3.new(9, 3.2, 3.6), base * CFrame.new(0, 2.2, 0), "Wood")
+	p(parent, "CounterTop", Vector3.new(9.6, 0.3, 4.2), base * CFrame.new(0, 3.95, 0), "Slate")
+	p(parent, "CounterInlay", Vector3.new(8.2, 0.12, 2.8), base * CFrame.new(0, 4.1, 0), "Cloth", { canCollide = false })
+	p(parent, "BackShelf", Vector3.new(9, 3.6, 0.6), base * CFrame.new(0, 4.2, -2.6), "WoodDark")
+	p(parent, "ShelfTop", Vector3.new(9.4, 0.3, 1.4), base * CFrame.new(0, 6, -2.4), "WoodPlanks")
+	for index = -1, 1 do
+		p(parent, "Relic", Vector3.new(1, 1, 1), base * CFrame.new(index * 2.4, 6.7, -2.4), index == 0 and "NeonAmber" or "NeonTeal")
+	end
+	-- Magnifier lamp.
+	local lampBase = BuildKit.cylinder(parent, "LampBase", Vector3.new(0.4, 1.2, 1.2), base * CFrame.new(2.8, 4.2, 0.4) * CFrame.Angles(0, 0, math.rad(90)), "Metal", {
+		reflectance = 0.2,
+	})
+	lampBase.CanCollide = false
+	p(parent, "LampArm", Vector3.new(0.24, 2.6, 0.24), base * CFrame.new(2.8, 5.4, 0.4) * CFrame.Angles(math.rad(-18), 0, 0), "Metal", { reflectance = 0.2 })
+	local lens = BuildKit.cylinder(parent, "Lens", Vector3.new(0.3, 1.5, 1.5), base * CFrame.new(2.8, 6.55, 0.75) * CFrame.Angles(0, math.rad(90), math.rad(70)), "NeonAmber")
+	lens.CanCollide = false
+	BuildKit.light(lens, WorldPalette.WarmWhite, 1.4, 22)
+	p(parent, "Register", Vector3.new(1.9, 1.4, 1.5), base * CFrame.new(-2.8, 4.8, 0), "MetalDark", { reflectance = 0.1 })
+	screen(parent, Vector3.new(1.3, 0.7, 0.2), base * CFrame.new(-2.8, 5, 0.85), "$", WorldPalette.Amber)
+	for index = -1, 1, 2 do
+		BuildKit.cylinder(parent, "StoolSeat", Vector3.new(0.4, 1.4, 1.4), base * CFrame.new(index * 2.8, 2.6, 3.2), "WoodPlanks")
+		p(parent, "StoolLeg", Vector3.new(0.3, 2.2, 0.3), base * CFrame.new(index * 2.8, 1.5, 3.2), "MetalDark")
+	end
+	local board = p(parent, "AppraisalSign", Vector3.new(6, 1.3, 0.3), base * CFrame.new(0, 7.6, -2.4), "WoodDark")
+	BuildKit.signFace(board, Enum.NormalId.Front, "APPRAISAL", { color = WorldPalette.Amber })
+	p(parent, "SignPostA", Vector3.new(0.3, 2, 0.3), base * CFrame.new(-2.4, 6.6, -2.4), "WoodDark")
+	p(parent, "SignPostB", Vector3.new(0.3, 2, 0.3), base * CFrame.new(2.4, 6.6, -2.4), "WoodDark")
+	if level >= 3 then
+		p(parent, "Ledger", Vector3.new(1.1, 0.15, 0.8), base * CFrame.new(-0.6, 4.2, 1.2), "Cloth", { canCollide = false })
+	end
+	if level >= 4 then
+		BuildKit.neonLamp(parent, "DeskLamp", Vector3.new(0.7, 0.7, 0.7), base * CFrame.new(0, 4.6, 0.2) * CFrame.Angles(math.rad(45), 0, math.rad(45)), WorldPalette.Amber)
+	end
+	BuildKit.labelAnchor(parent, "StationLabel", base * CFrame.new(0, 9.6, 0), "Appraisal Desk", "Level " .. level, "station", 20)
+end
+
+local function tool_workshop(parent, base, level, accent)
+	pad(parent, base)
+	p(parent, "Floor", Vector3.new(11, 0.3, 11), base * CFrame.new(0, 0.7, 0), "WoodPlanks")
+	for _, leg in ipairs({ { -4, -1 }, { 4, -1 }, { -4, 1 }, { 4, 1 } }) do
+		p(parent, "BenchLeg", Vector3.new(0.4, 2.4, 0.4), base * CFrame.new(leg[1], 2, leg[2] * 1.1), "MetalDark")
+	end
+	p(parent, "BenchTop", Vector3.new(9, 0.5, 3), base * CFrame.new(0, 3.35, 0), "Wood")
+	p(parent, "Pegboard", Vector3.new(9, 4, 0.3), base * CFrame.new(0, 5.6, -1.5), "Timber")
+	for index = -1, 1, 2 do
+		p(parent, "Tool", Vector3.new(0.35, 1.8, 0.25), base * CFrame.new(index * 2.4, 5.6, -1.72), "Metal", { reflectance = 0.2 })
+		p(parent, "ToolHead", Vector3.new(0.7, 0.5, 0.35), base * CFrame.new(index * 2.4, 6.55, -1.72), "MetalDark")
+	end
+	p(parent, "Vise", Vector3.new(1.2, 0.7, 1), base * CFrame.new(-3.2, 3.95, 0.2), "Metal", { reflectance = 0.2 })
+	-- Grinder.
+	p(parent, "GrinderBody", Vector3.new(2.2, 1.4, 1.6), base * CFrame.new(3.3, 4.3, 0), "MetalDark", { reflectance = 0.15 })
+	local wheel = BuildKit.cylinder(parent, "GrindWheel", Vector3.new(0.6, 1.6, 1.6), base * CFrame.new(3.3, 5.3, 0.1) * CFrame.Angles(0, 0, math.rad(90)), "Stone", { canCollide = false })
+	wheel.CanQuery = false
+	p(parent, "GrinderGuard", Vector3.new(1.2, 0.3, 1.7), base * CFrame.new(3.3, 6.1, 0.1), "Metal")
+	local roof = p(parent, "Awning", Vector3.new(10, 0.35, 7), base * CFrame.new(0, 7.6, -0.6) * CFrame.Angles(math.rad(-7), 0, 0), "WoodDark")
+	roof.CanCollide = false
+	for side = -1, 1, 2 do
+		p(parent, "AwningPost", Vector3.new(0.4, 7.2, 0.4), base * CFrame.new(side * 4.6, 4.2, 2.4), "WoodDark")
+	end
+	p(parent, "Barrel", Vector3.new(1.8, 2.2, 1.8), base * CFrame.new(-4.6, 1.9, 3.6), "Wood", { shape = Enum.PartType.Cylinder })
+	p(parent, "Crate", Vector3.new(1.8, 1.8, 1.8), base * CFrame.new(4.6, 1.7, 3.8), "WoodPlanks")
+	if level >= 2 then
+		p(parent, "ToolChest", Vector3.new(2.4, 1.4, 1.4), base * CFrame.new(0, 1.6, 4.2), "MetalDark", { reflectance = 0.1 })
+	end
+	if level >= 3 then
+		p(parent, "Lamp", Vector3.new(0.6, 0.6, 0.6), base * CFrame.new(0, 7.2, 1.6), "NeonAmber")
+		BuildKit.light(parent:FindFirstChild("Lamp"), WorldPalette.WarmWhite, 1, 16)
+	else
+		BuildKit.neonLamp(parent, "BenchLamp", Vector3.new(0.6, 0.6, 0.6), base * CFrame.new(0, 6.9, 0.4), WorldPalette.WarmWhite)
+	end
+	if level >= 4 then
+		p(parent, "Anvil", Vector3.new(1.6, 1.2, 0.9), base * CFrame.new(-2, 1.4, -3.4), "MetalDark", { reflectance = 0.2 })
+	end
+	BuildKit.labelAnchor(parent, "StationLabel", base * CFrame.new(0, 8.8, 0), "Tool Workshop", "Level " .. level, "station", 20)
+end
+
+local function power_station(parent, base, level, accent)
+	pad(parent, base)
+	p(parent, "Foundation", Vector3.new(10, 0.8, 8), base * CFrame.new(0, 1, 0), "StoneDark")
+	p(parent, "Generator", Vector3.new(8, 4, 5), base * CFrame.new(0, 3.4, -0.6), "Metal", { reflectance = 0.15 })
+	for index = -1, 1 do
+		p(parent, "Rib", Vector3.new(0.4, 4, 5.2), base * CFrame.new(index * 2.6, 3.4, -0.6), "MetalDark", { reflectance = 0.1 })
+	end
+	BuildKit.cylinder(parent, "Exhaust", Vector3.new(4.6, 1, 1), base * CFrame.new(-2.8, 7, -2.4) * CFrame.Angles(0, 0, math.rad(8)), "MetalDark")
+	p(parent, "WarningStripe", Vector3.new(7.6, 0.4, 0.2), base * CFrame.new(0, 5.1, 1.92), "NeonAmber", { canCollide = false })
+	-- Fan housing on the front face.
+	local housing = BuildKit.cylinder(parent, "FanHousing", Vector3.new(1.2, 4.6, 4.6), base * CFrame.new(1.6, 3.4, 1.9) * CFrame.Angles(0, math.rad(90), 0), "MetalDark", { reflectance = 0.15 })
+	housing.CanCollide = false
+	local hub = BuildKit.cylinder(parent, "FanHub", Vector3.new(1.6, 0.8, 0.8), base * CFrame.new(1.6, 3.4, 2.4) * CFrame.Angles(0, math.rad(90), 0), "Metal")
+	hub.CanCollide = false
+	local blades = p(parent, "FanBlades", Vector3.new(0.2, 3.6, 0.7), base * CFrame.new(1.6, 3.4, 2.45), "MetalDark", {
+		canCollide = false,
+		canQuery = false,
+	})
+	table.insert(StationKit.Fans, { part = blades, speed = 7 })
+	-- Cables to the platform edge.
+	for index = 1, 3 do
+		local cable = p(parent, "Cable", Vector3.new(0.3, 0.3, 5.4), base * CFrame.new(-3.4, 1.4 + index * 0.35, 3.2) * CFrame.Angles(math.rad(-12), math.rad(index * 12), 0), "MetalDark", {
+			canCollide = false,
+		})
+		cable.CanQuery = false
+	end
+	local panel = p(parent, "ControlPanel", Vector3.new(2, 2.6, 0.7), base * CFrame.new(4.6, 2.6, 1.4), "MetalDark", { reflectance = 0.1 })
+	screen(panel, Vector3.new(1.4, 0.9, 0.2), base * CFrame.new(4.6, 3.2, 1.8), "MW", WorldPalette.Amber)
+	for index = 1, 3 do
+		p(parent, "Cell", Vector3.new(0.7, 0.5, 0.5), base * CFrame.new(4.2 + (index - 1) * 0.6, 2.1, 1.8), index == 3 and "NeonAmber" or "NeonTeal")
+	end
+	if level >= 3 then
+		p(parent, "Transformer", Vector3.new(2, 3.4, 2), base * CFrame.new(-4.8, 3, 1.8), "Metal", { reflectance = 0.15 })
+		BuildKit.cylinder(parent, "Coil", Vector3.new(3, 1.6, 1.6), base * CFrame.new(-4.8, 5.2, 1.8), "Copper")
+	end
+	if level >= 4 then
+		BuildKit.cylinder(parent, "CoilRing", Vector3.new(0.3, 8.8, 8.8), base * CFrame.new(0, 3.4, -0.6), "NeonAmber", { canCollide = false })
+	end
+	BuildKit.light(blades, Color3.fromRGB(255, 200, 130), 1.2, 20)
+	BuildKit.labelAnchor(parent, "StationLabel", base * CFrame.new(0, 9, 0), "Power Station", "Level " .. level, "station", 20)
+end
+
+local function storage_vault(parent, base, level, accent)
+	pad(parent, base)
+	p(parent, "VaultBody", Vector3.new(10, 7, 9), base * CFrame.new(0, 4.1, -0.4), "Metal", { reflectance = 0.12 })
+	p(parent, "VaultRoof", Vector3.new(10.8, 0.6, 9.8), base * CFrame.new(0, 7.9, -0.4), "Slate")
+	p(parent, "DoorFrame", Vector3.new(6, 6.4, 0.8), base * CFrame.new(0, 4, 4.2), "StoneDark")
+	for side = -1, 1, 2 do
+		p(parent, "VaultDoor", Vector3.new(2.5, 5.8, 0.4), base * CFrame.new(side * 1.35, 3.9, 4.4), "MetalDark", { reflectance = 0.18 })
+		p(parent, "Handle", Vector3.new(0.25, 1.4, 0.25), base * CFrame.new(side * 0.35, 3.9, 4.75), "Copper")
+	end
+	p(parent, "DoorStripe", Vector3.new(5.2, 0.35, 0.2), base * CFrame.new(0, 6.4, 4.65), "NeonAmber", { canCollide = false })
+	local doorLamp = p(parent, "DoorLamp", Vector3.new(1.2, 0.4, 0.4), base * CFrame.new(0, 7.2, 4.4), "NeonAmber")
+	BuildKit.light(doorLamp, WorldPalette.WarmWhite, 1, 16)
+	for index = 1, 2 do
+		p(parent, "Crate", Vector3.new(2.2, 2.2, 2.2), base * CFrame.new(-4.2 + (index - 1) * 2.3, 1.6, 3.6), "WoodPlanks")
+	end
+	p(parent, "CrateTop", Vector3.new(2.2, 2.2, 2.2), base * CFrame.new(-4.2, 3.8, 3.6), "WoodPlanks")
+	p(parent, "CrateSide", Vector3.new(2.2, 2.2, 2.2), base * CFrame.new(1.6, 1.6, 3.6), "WoodPlanks")
+	p(parent, "BarrelA", Vector3.new(1.9, 2.4, 1.9), base * CFrame.new(4.8, 1.9, 3.4), "Wood", { shape = Enum.PartType.Cylinder })
+	p(parent, "BarrelB", Vector3.new(1.9, 2.4, 1.9), base * CFrame.new(4.8, 1.9, 5.2), "Wood", { shape = Enum.PartType.Cylinder })
+	if level >= 2 then
+		p(parent, "LockBox", Vector3.new(1.4, 1, 1), base * CFrame.new(0, 8.9, -0.4), "MetalDark", { reflectance = 0.2 })
+	end
+	if level >= 3 then
+		p(parent, "Vent", Vector3.new(3, 0.4, 3), base * CFrame.new(0, 8.2, -0.4), "MetalDark")
+	end
+	if level >= 4 then
+		p(parent, "VaultSign", Vector3.new(5, 1.2, 0.3), base * CFrame.new(0, 8.6, 4.2), "WoodDark")
+		BuildKit.signFace(parent:FindFirstChild("VaultSign"), Enum.NormalId.Front, "SECURE", { color = WorldPalette.Amber })
+	end
+	BuildKit.labelAnchor(parent, "StationLabel", base * CFrame.new(0, 10.2, 0), "Storage Vault", "Level " .. level, "station", 20)
+end
+
+local function museum_gallery(parent, base, level, accent)
+	pad(parent, base)
+	p(parent, "GalleryFloor", Vector3.new(12, 0.4, 12), base * CFrame.new(0, 0.8, 0), "Stone")
+	for _, corner in ipairs({ { -5, -5 }, { 5, -5 }, { -5, 5 }, { 5, 5 } }) do
+		p(parent, "Column", Vector3.new(1, 6.6, 1), base * CFrame.new(corner[1], 3.9, corner[2]), "Stone")
+	end
+	p(parent, "GalleryRoof", Vector3.new(12.6, 0.5, 12.6), base * CFrame.new(0, 7.4, 0), "Slate")
+	p(parent, "BackWall", Vector3.new(11, 4.4, 0.5), base * CFrame.new(0, 3, -5.4), "WoodDark")
+	local sign = p(parent, "MuseumSign", Vector3.new(6.4, 1.2, 0.3), base * CFrame.new(0, 5, -6.1), "WoodDark")
+	BuildKit.signFace(sign, Enum.NormalId.Front, "MUSEUM", { color = WorldPalette.Amber })
+	local relics = { "NeonTeal", "NeonAmber", "NeonTeal" }
+	local colors = { WorldPalette.Teal, WorldPalette.Amber, Color3.fromRGB(226, 132, 168) }
+	for index = -1, 1 do
+		local x = index * 3.6
+		p(parent, "Plinth", Vector3.new(2, 1.6, 2), base * CFrame.new(x, 1.8, 0.6), "StoneDark")
+		p(parent, "PlinthTop", Vector3.new(2.3, 0.25, 2.3), base * CFrame.new(x, 2.7, 0.6), "Stone")
+		p(parent, "Case", Vector3.new(1.7, 2.2, 1.7), base * CFrame.new(x, 3.95, 0.6), "Glass", {
+			transparency = 0.5,
+			reflectance = 0.1,
+		})
+		local relic = p(parent, "Relic", Vector3.new(0.75, 1.05, 0.75), base * CFrame.new(x, 3.5, 0.6) * CFrame.Angles(math.rad(18), math.rad(index * 30), 0), relics[index + 2])
+		relic.Color = colors[index + 2]
+		relic.CanCollide = false
+	end
+	local galleryLight = p(parent, "GalleryLamp", Vector3.new(2.4, 0.3, 0.6), base * CFrame.new(0, 7, 1.4), "NeonAmber")
+	BuildKit.light(galleryLight, WorldPalette.WarmWhite, 1.1, 20)
+	if level >= 2 then
+		p(parent, "Bench", Vector3.new(4, 0.4, 1.2), base * CFrame.new(0, 1.4, 4.2), "WoodPlanks")
+		p(parent, "BenchLegA", Vector3.new(0.3, 1, 0.3), base * CFrame.new(-1.4, 0.9, 4.2), "MetalDark")
+		p(parent, "BenchLegB", Vector3.new(0.3, 1, 0.3), base * CFrame.new(1.4, 0.9, 4.2), "MetalDark")
+	end
+	if level >= 3 then
+		p(parent, "PlinthD", Vector3.new(1.6, 1.4, 1.6), base * CFrame.new(-5, 1.7, -3.4), "StoneDark")
+		p(parent, "CaseD", Vector3.new(1.4, 1.8, 1.4), base * CFrame.new(-5, 3.2, -3.4), "Glass", { transparency = 0.5 })
+	end
+	if level >= 4 then
+		p(parent, "Banner", Vector3.new(0.3, 4.4, 2.4), base * CFrame.new(5.6, 4, -0.4), "Cloth")
+	end
+	BuildKit.labelAnchor(parent, "StationLabel", base * CFrame.new(0, 9.4, 0), "Museum Gallery", "Level " .. level, "station", 20)
+end
+
+local function planning_room(parent, base, level, accent)
+	pad(parent, base)
+	p(parent, "RoomFloor", Vector3.new(11, 0.35, 10), base * CFrame.new(0, 0.75, 0), "WoodPlanks")
+	p(parent, "BackWall", Vector3.new(11, 6, 0.4), base * CFrame.new(0, 3.8, -4.6), "Wood")
+	for side = -1, 1, 2 do
+		p(parent, "SideWall", Vector3.new(0.4, 6, 9), base * CFrame.new(side * 5.2, 3.8, 0), "Wood")
+		p(parent, "RoofBeam", Vector3.new(0.5, 0.5, 10), base * CFrame.new(side * 4.2, 6.8, 0), "WoodDark")
+	end
+	p(parent, "Roof", Vector3.new(11.4, 0.35, 10.4), base * CFrame.new(0, 7, 0), "WoodDark")
+	local board = p(parent, "MapBoard", Vector3.new(8, 4, 0.35), base * CFrame.new(0, 4.2, -4.3), "WoodDark")
+	local map = p(parent, "Map", Vector3.new(7.2, 3.3, 0.12), base * CFrame.new(0, 4.2, -4.05), "Sandstone")
+	map.CanCollide = false
+	for index = -3, 3, 2 do
+		p(parent, "Pin", Vector3.new(0.25, 0.25, 0.25), base * CFrame.new(index, 4.2 + (index % 4) * 0.35, -3.95), "NeonAmber")
+	end
+	local header = p(parent, "MapHeader", Vector3.new(5, 0.9, 0.25), base * CFrame.new(0, 6.4, -4.2), "WoodDark")
+	BuildKit.signFace(header, Enum.NormalId.Front, "EXPEDITION", { color = WorldPalette.Teal })
+	p(parent, "Table", Vector3.new(7, 0.4, 3.4), base * CFrame.new(0, 2.6, 0.6), "Wood")
+	for _, leg in ipairs({ { -3, -1 }, { 3, -1 }, { -3, 1 }, { 3, 1 } }) do
+		p(parent, "TableLeg", Vector3.new(0.4, 1.8, 0.4), base * CFrame.new(leg[1], 1.5, leg[2] + 0.6), "WoodDark")
+	end
+	p(parent, "Chart", Vector3.new(2.6, 0.1, 2), base * CFrame.new(0, 2.85, 0.6), "Cloth", { canCollide = false })
+	p(parent, "Lantern", Vector3.new(0.7, 1, 0.7), base * CFrame.new(2.4, 3.3, 0.6), "NeonAmber")
+	BuildKit.light(parent:FindFirstChild("Lantern"), WorldPalette.WarmWhite, 1.3, 18)
+	for side = -1, 1, 2 do
+		p(parent, "ChairSeat", Vector3.new(1.5, 0.3, 1.5), base * CFrame.new(side * 2.2, 1.7, 3.2), "WoodPlanks")
+		p(parent, "ChairBack", Vector3.new(1.5, 1.8, 0.25), base * CFrame.new(side * 2.2, 2.6, 3.95), "WoodPlanks")
+		for _, offset in ipairs({ { -0.5, -0.5 }, { 0.5, -0.5 }, { -0.5, 0.5 }, { 0.5, 0.5 } }) do
+			p(parent, "ChairLeg", Vector3.new(0.2, 1, 0.2), base * CFrame.new(side * 2.2 + offset[1], 1, 3.2 + offset[2]), "WoodDark")
+		end
+	end
+	if level >= 3 then
+		p(parent, "Shelf", Vector3.new(4, 0.3, 1), base * CFrame.new(-3.4, 4, -4), "WoodDark")
+		p(parent, "Scroll", Vector3.new(0.9, 0.9, 0.9), base * CFrame.new(-3.9, 4.7, -4), "Sandstone")
+	end
+	if level >= 4 then
+		p(parent, "GlobeStand", Vector3.new(0.3, 1.6, 0.3), base * CFrame.new(4.2, 2.4, -3.4), "MetalDark")
+		BuildKit.ball(parent, "Globe", Vector3.new(1.6, 1.6, 1.6), base * CFrame.new(4.2, 3.6, -3.4), "Copper", { reflectance = 0.1 })
+	end
+	BuildKit.labelAnchor(parent, "StationLabel", base * CFrame.new(0, 8.6, 0), "Expedition Room", "Level " .. level, "station", 20)
+end
+
+local function transport_garage(parent, base, level, accent)
+	pad(parent, base)
+	p(parent, "GarageFloor", Vector3.new(12, 0.4, 12), base * CFrame.new(0, 0.8, 0), "Stone")
+	for side = -1, 1, 2 do
+		p(parent, "BayWall", Vector3.new(0.6, 6.4, 11), base * CFrame.new(side * 5.4, 4, 0), "Metal", { reflectance = 0.1 })
+	end
+	p(parent, "BackWall", Vector3.new(11.4, 6.4, 0.6), base * CFrame.new(0, 4, -5.4), "MetalDark", { reflectance = 0.12 })
+	p(parent, "GarageRoof", Vector3.new(12.4, 0.5, 12.4), base * CFrame.new(0, 7.4, 0), "Slate")
+	for index = -1, 1 do
+		p(parent, "BayStripe", Vector3.new(3, 0.08, 0.5), base * CFrame.new(0, 1.05, index * 2.4), "NeonAmber", { canCollide = false })
+	end
+	p(parent, "LiftBase", Vector3.new(10, 0.5, 7), base * CFrame.new(0, 1.2, 0.4), "MetalDark")
+	for _, spot in ipairs({ { -3.4, -2.4 }, { 3.4, -2.4 }, { -3.4, 3.2 }, { 3.4, 3.2 } }) do
+		BuildKit.cylinder(parent, "LiftPiston", Vector3.new(1.6, 0.9, 0.9), base * CFrame.new(spot[1], 2.1, spot[2]), "Copper")
+	end
+	p(parent, "LiftPlatform", Vector3.new(9, 0.4, 6), base * CFrame.new(0, 3, 0.4), "Metal", { reflectance = 0.15 })
+	p(parent, "Vehicle", Vector3.new(6, 2.2, 3.4), base * CFrame.new(0, 4.4, 0.4), "WoodDark", { reflectance = 0.05 })
+	p(parent, "VehicleCab", Vector3.new(2.4, 1.4, 3.4), base * CFrame.new(-1.4, 5.6, 0.4), "Cloth")
+	for _, wheel in ipairs({ { -2, -1.8 }, { 2, -1.8 }, { -2, 2.6 }, { 2, 2.6 } }) do
+		BuildKit.cylinder(parent, "Wheel", Vector3.new(0.5, 1.6, 1.6), base * CFrame.new(wheel[1], 3.9, wheel[2]) * CFrame.Angles(0, 0, math.rad(90)), "MetalDark")
+	end
+	local sign = p(parent, "GarageSign", Vector3.new(6, 1.2, 0.3), base * CFrame.new(0, 6.6, 5.4), "WoodDark")
+	BuildKit.signFace(sign, Enum.NormalId.Front, "GARAGE", { color = WorldPalette.Amber })
+	p(parent, "ToolChest", Vector3.new(2, 1.4, 1.2), base * CFrame.new(3.8, 1.9, -3.6), "MetalDark", { reflectance = 0.1 })
+	p(parent, "Barrel", Vector3.new(1.6, 2, 1.6), base * CFrame.new(-4, 1.7, -3.6), "Wood", { shape = Enum.PartType.Cylinder })
+	if level >= 2 then
+		p(parent, "BayLamp", Vector3.new(1.6, 0.4, 0.4), base * CFrame.new(0, 7, 2.6), "NeonAmber")
+		BuildKit.light(parent:FindFirstChild("BayLamp"), WorldPalette.WarmWhite, 1, 18)
+	end
+	if level >= 3 then
+		p(parent, "TyreRack", Vector3.new(0.6, 3, 2.6), base * CFrame.new(-5, 3, -2.4), "MetalDark")
+	end
+	if level >= 4 then
+		p(parent, "Winch", Vector3.new(1.2, 1.2, 1.2), base * CFrame.new(0, 7.9, -3.4), "Metal", { reflectance = 0.2 })
+	end
+	BuildKit.labelAnchor(parent, "StationLabel", base * CFrame.new(0, 9.2, 0), "Transport Garage", "Level " .. level, "station", 20)
+end
+
+local builders = {
+	research_lab = research_lab,
+	appraisal_desk = appraisal_desk,
+	tool_workshop = tool_workshop,
+	power_station = power_station,
+	storage_vault = storage_vault,
+	museum_gallery = museum_gallery,
+	planning_room = planning_room,
+	transport_garage = transport_garage,
+}
+
+function StationKit.Build(parent, def, level, baseCFrame)
+	local model = Instance.new("Model")
+	model.Name = "Station_" .. def.id
+	model.Parent = parent
+	local build = builders[def.id]
+	if build then
+		build(model, baseCFrame, level or 1, def.color)
+	else
+		pad(model, baseCFrame)
+	end
+	model.PrimaryPart = model:FindFirstChild("Pad")
+	return model
+end
+
+return StationKit
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="74">
+        <Properties>
+          <string name="Name">TerrainBuilder</string>
+          <string name="Source"><![CDATA[--!nocheck
+-- TerrainBuilder: the rolling ground around the outpost. A heightfield of
+-- grass parts (24 studs each) instead of one flat slab, plus a ridge, a small
+-- valley, a creek that sits lower than the fields, boulders, a treeline and
+-- distant hills so the horizon is never empty.
+local BuildKit = require(script.Parent.BuildKit)
+local WorldPalette = require(script.Parent.WorldPalette)
+local Layout = require(script.Parent.OutpostLayout)
+
+local TerrainBuilder = {}
+
+local random = Random.new(77123)
+
+local function smoothstep(t)
+	t = math.clamp(t, 0, 1)
+	return t * t * (3 - 2 * t)
+end
+
+local function distance2(x, z, cx, cz)
+	local dx, dz = x - cx, z - cz
+	return math.sqrt(dx * dx + dz * dz)
+end
+
+-- The creek line: a gentle curve through the south-east fields.
+local function creekX(z)
+	return 252 + 26 * math.sin(z * 0.009)
+end
+
+local function rawHeight(x, z)
+	local h = 2.4 * math.sin(x * 0.0105) * math.cos(z * 0.0125)
+		+ 1.5 * math.sin((x + z) * 0.016)
+		+ 0.9 * math.cos(x * 0.029 - z * 0.022)
+
+	-- Ridge line across the north edge.
+	local ridge = math.exp(-((z + 336) ^ 2) / (2 * 62 ^ 2))
+	h = h + 30 * ridge * (0.85 + 0.15 * math.sin(x * 0.019))
+
+	-- A small valley in the south-east, between the outpost and the creek.
+	local vx, vz = 176, 226
+	local valley = math.exp(-((distance2(x, z, vx, vz) ^ 2)) / (2 * 96 ^ 2))
+	h = h - 9 * valley
+
+	-- Creek channel: lower than the fields on both sides.
+	if z > 20 then
+		local bank = smoothstep((z - 20) / 70)
+		local d = math.abs(x - creekX(z))
+		h = h - 6.5 * bank * math.exp(-(d * d) / (2 * 26 ^ 2))
+	end
+
+	-- Land lifts toward the border so the skyline closes in.
+	local radius = math.sqrt(x * x + z * z)
+	h = h + smoothstep((radius - 300) / 110) * 14
+	return h
+end
+
+local function flattened(height, x, z, spots)
+	local result = height
+	for _, spot in ipairs(spots) do
+		local d = distance2(x, z, spot.x, spot.z)
+		if d < spot.r then
+			local weight = smoothstep(d / spot.r)
+			result = result * weight
+		end
+	end
+	return result
+end
+
+-- spots: { {x=, z=, r=}, ... } areas that must stay flat and walkable.
+local activeSpots = {}
+
+function TerrainBuilder.HeightAt(x, z, spots)
+	return flattened(rawHeight(x, z), x, z, spots or activeSpots)
+end
+
+function TerrainBuilder.FlatSpots()
+	local spots = {
+		{ x = 0, z = 0, r = Layout.FlattenOutpostRadius },
+	}
+	for _, center in ipairs(Layout.PlotCenters()) do
+		table.insert(spots, { x = center.X, z = center.Z, r = Layout.FlattenPlotRadius })
+	end
+	return spots
+end
+
+local function addSiteSpots(spots, sites)
+	for _, site in ipairs(sites or {}) do
+		table.insert(spots, { x = site.position.X, z = site.position.Z, r = Layout.FlattenSiteRadius })
+	end
+	return spots
+end
+
+local function tile(parent, x, z, top, size)
+	-- Deep enough that the ridge and the raised border still meet the far plane.
+	local depth = 60
+	BuildKit.part(
+		parent,
+		"Ground",
+		Vector3.new(size + 1, depth, size + 1),
+		CFrame.new(x, top - depth / 2, z),
+		top < -1 and "Dirt" or (top > 16 and "Rock" or "Grass")
+	)
+end
+
+local function tree(parent, x, z, scale, baseY)
+	local height = 10 * scale
+	baseY = baseY or 0
+	BuildKit.part(parent, "Trunk", Vector3.new(1.6 * scale, height, 1.6 * scale), CFrame.new(x, baseY + height / 2 - 0.4, z), "Wood")
+	local crown = BuildKit.ball(parent, "Crown", Vector3.new(10 * scale, 7 * scale, 10 * scale), CFrame.new(x, baseY + height + 1.2 * scale, z), "GrassDark", {
+		canCollide = false,
+	})
+	crown.CanQuery = false
+	local crownTop = BuildKit.ball(parent, "CrownTop", Vector3.new(6.6 * scale, 5.2 * scale, 6.6 * scale), CFrame.new(x + 1.2, baseY + height + 3.4 * scale, z - 0.8), "Grass", {
+		canCollide = false,
+	})
+	crownTop.CanQuery = false
+end
+
+local function conifer(parent, x, z, scale, baseY)
+	local height = 13 * scale
+	baseY = baseY or 0
+	BuildKit.part(parent, "Trunk", Vector3.new(1.2 * scale, height, 1.2 * scale), CFrame.new(x, baseY + height / 2 - 0.5, z), "WoodDark")
+	for level = 1, 3 do
+		local width = (9 - level * 2) * scale
+		local cone = BuildKit.part(parent, "Boughs", Vector3.new(width, 5.5 * scale, width), CFrame.new(x, baseY + height * 0.55 + level * 3.2 * scale, z), "GrassDark", {
+			shape = Enum.PartType.Cylinder,
+			canCollide = false,
+		})
+		cone.CanQuery = false
+	end
+end
+
+local function boulder(parent, x, z, scale, baseY)
+	BuildKit.ball(parent, "Boulder", Vector3.new(6 * scale, 4.4 * scale, 5.2 * scale), CFrame.new(x, (baseY or 0) + 1.1 * scale, z) * CFrame.Angles(0, math.rad(random:NextInteger(0, 180)), 0), "Rock", {
+		reflectance = 0.02,
+	})
+end
+
+local function farHill(parent, x, z, width, height)
+	BuildKit.ball(parent, "FarHill", Vector3.new(width, height, width * 0.8), CFrame.new(x, height * 0.28 - 2, z), "GrassDark", {
+		canCollide = false,
+		canQuery = false,
+	})
+end
+
+local function distantRuin(parent, x, z, rotation)
+	local base = CFrame.new(x, 0, z) * CFrame.Angles(0, math.rad(rotation), 0)
+	for index = 1, 3 do
+		local height = 26 + index * 9
+		BuildKit.part(parent, "FarTower", Vector3.new(9, height, 9), base * CFrame.new(index * 5, height / 2 - 1, 0), "StoneDark", {
+			canCollide = false,
+			canQuery = false,
+		})
+	end
+	BuildKit.part(parent, "FarWall", Vector3.new(56, 12, 6), base * CFrame.new(0, 5, 22), "Stone", {
+		canCollide = false,
+		canQuery = false,
+	})
+end
+
+local function buildCreek(parent, spots)
+	for z = 40, 392, 18 do
+		local x = creekX(z)
+		local bed = TerrainBuilder.HeightAt(x, z, spots)
+		BuildKit.part(parent, "CreekWater", Vector3.new(46, 1.4, 20), CFrame.new(x, math.min(bed + 3.2, -1.2), z), "Dirt", {
+			transparency = 0.18,
+			canCollide = false,
+			canQuery = false,
+		})
+		local water = BuildKit.part(parent, "CreekSurface", Vector3.new(44, 0.6, 19), CFrame.new(x, math.min(bed + 3.2, -1.2) + 0.7, z), "Grass", {
+			transparency = 0.22,
+			canCollide = false,
+			canQuery = false,
+		})
+		water.Color = Color3.fromRGB(58, 106, 118)
+		water.Material = Enum.Material.Water
+		water.Reflectance = 0.12
+	end
+end
+
+local function isClear(x, z, spots)
+	if distance2(x, z, 0, 0) < 70 then
+		return false
+	end
+	for _, spot in ipairs(spots) do
+		if distance2(x, z, spot.x, spot.z) < spot.r + 6 then
+			return false
+		end
+	end
+	if z > 30 and math.abs(x - creekX(z)) < 40 then
+		return false
+	end
+	return true
+end
+
+function TerrainBuilder.Build(parent, sites)
+	local model = Instance.new("Model")
+	model.Name = "MeadowlandsTerrain"
+	model.Parent = parent
+
+	local spots = addSiteSpots(TerrainBuilder.FlatSpots(), sites)
+	activeSpots = spots
+
+	-- A base plate far below hides the void past the tiled field.
+	local far = BuildKit.part(model, "FarGround", Vector3.new(3200, 6, 3200), CFrame.new(0, -4.5, 0), "GrassDark")
+	far.CanQuery = false
+
+	local tileSize = Layout.TileSize
+	local extent = Layout.WorldExtent
+	local count = math.floor((extent * 2) / tileSize)
+	for ix = 0, count - 1 do
+		for iz = 0, count - 1 do
+			local x = -extent + ix * tileSize + tileSize / 2
+			local z = -extent + iz * tileSize + tileSize / 2
+			local top = TerrainBuilder.HeightAt(x, z, spots)
+			tile(model, x, z, top, tileSize)
+		end
+	end
+
+	buildCreek(model, spots)
+
+	-- Boulders and trees, kept off the walkable clearings.
+	for _ = 1, 26 do
+		local angle = random:NextNumber() * math.pi * 2
+		local radius = 118 + random:NextNumber() * 250
+		local x = math.cos(angle) * radius
+		local z = math.sin(angle) * radius
+		if isClear(x, z, spots) then
+			boulder(model, x, z, 0.8 + random:NextNumber() * 0.9, TerrainBuilder.HeightAt(x, z, spots))
+		end
+	end
+	for _ = 1, 38 do
+		local angle = random:NextNumber() * math.pi * 2
+		local radius = 120 + random:NextNumber() * 260
+		local x = math.cos(angle) * radius
+		local z = math.sin(angle) * radius
+		if isClear(x, z, spots) then
+			tree(model, x, z, 0.9 + random:NextNumber() * 0.5, TerrainBuilder.HeightAt(x, z, spots))
+		end
+	end
+	for index = 0, 23 do
+		local angle = math.rad(index * 15 + 7)
+		local radius = 372 + random:NextNumber() * 36
+		local x = math.cos(angle) * radius
+		local z = math.sin(angle) * radius
+		conifer(model, x, z, 1.1 + random:NextNumber() * 0.6, TerrainBuilder.HeightAt(x, z, spots))
+	end
+
+	-- The horizon: distant hills and two ruined silhouettes.
+	local horizon = {
+		{ -640, -520, 520, 190 },
+		{ -180, -700, 640, 230 },
+		{ 360, -640, 560, 205 },
+		{ 700, -260, 520, 180 },
+		{ 700, 300, 600, 210 },
+		{ 380, 680, 560, 190 },
+		{ -220, 700, 620, 220 },
+		{ -680, 380, 540, 185 },
+		{ -720, -120, 500, 170 },
+	}
+	for _, hillSpot in ipairs(horizon) do
+		farHill(model, hillSpot[1], hillSpot[2], hillSpot[3], hillSpot[4])
+	end
+	distantRuin(model, -470, -300, 18)
+	distantRuin(model, 420, 470, -32)
+
+	return model, spots
+end
+
+return TerrainBuilder
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="75">
         <Properties>
           <string name="Name">TravelHub</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -10051,7 +11205,75 @@ return TravelHub
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="68">
+      <Item class="ModuleScript" referent="76">
+        <Properties>
+          <string name="Name">WorldPalette</string>
+          <string name="Source"><![CDATA[--!nocheck
+-- WorldPalette: one colour per material family. Every world builder takes its
+-- colours from here so grass is the same grass everywhere and no part falls
+-- back to the grey default.
+local WorldPalette = {}
+
+WorldPalette.Grass = Color3.fromRGB(104, 140, 82)
+WorldPalette.GrassDark = Color3.fromRGB(84, 118, 70)
+WorldPalette.GrassLight = Color3.fromRGB(126, 158, 92)
+WorldPalette.Dirt = Color3.fromRGB(120, 98, 70)
+WorldPalette.Sand = Color3.fromRGB(198, 176, 132)
+WorldPalette.SandDark = Color3.fromRGB(172, 150, 110)
+WorldPalette.Stone = Color3.fromRGB(138, 134, 126)
+WorldPalette.StoneDark = Color3.fromRGB(102, 100, 96)
+WorldPalette.Slate = Color3.fromRGB(72, 80, 88)
+WorldPalette.Rock = Color3.fromRGB(118, 114, 108)
+WorldPalette.Wood = Color3.fromRGB(124, 92, 62)
+WorldPalette.WoodDark = Color3.fromRGB(94, 70, 48)
+WorldPalette.WoodLight = Color3.fromRGB(158, 124, 84)
+WorldPalette.Metal = Color3.fromRGB(118, 128, 140)
+WorldPalette.MetalDark = Color3.fromRGB(74, 82, 92)
+WorldPalette.Copper = Color3.fromRGB(176, 118, 78)
+WorldPalette.Amber = Color3.fromRGB(242, 168, 74)
+WorldPalette.Teal = Color3.fromRGB(72, 208, 196)
+WorldPalette.WarmWhite = Color3.fromRGB(255, 236, 208)
+WorldPalette.Glass = Color3.fromRGB(186, 214, 216)
+WorldPalette.Cloth = Color3.fromRGB(150, 138, 116)
+WorldPalette.Timber = Color3.fromRGB(108, 78, 52)
+
+-- The material table. Builders pass one of these keys so a "Metal" part is
+-- always the same material and colour.
+WorldPalette.Materials = {
+	Grass = { Material = Enum.Material.Grass, Color = WorldPalette.Grass },
+	GrassDark = { Material = Enum.Material.Grass, Color = WorldPalette.GrassDark },
+	GrassLight = { Material = Enum.Material.Grass, Color = WorldPalette.GrassLight },
+	Dirt = { Material = Enum.Material.Ground, Color = WorldPalette.Dirt },
+	Path = { Material = Enum.Material.Cobblestone, Color = WorldPalette.Sand },
+	Gravel = { Material = Enum.Material.Ground, Color = WorldPalette.SandDark },
+	Sandstone = { Material = Enum.Material.Sandstone, Color = WorldPalette.Sand },
+	Stone = { Material = Enum.Material.Rock, Color = WorldPalette.Stone },
+	StoneDark = { Material = Enum.Material.Slate, Color = WorldPalette.StoneDark },
+	Slate = { Material = Enum.Material.Slate, Color = WorldPalette.Slate },
+	Rock = { Material = Enum.Material.Rock, Color = WorldPalette.Rock },
+	Wood = { Material = Enum.Material.Wood, Color = WorldPalette.Wood },
+	WoodPlanks = { Material = Enum.Material.WoodPlanks, Color = WorldPalette.WoodLight },
+	WoodDark = { Material = Enum.Material.Wood, Color = WorldPalette.WoodDark },
+	Timber = { Material = Enum.Material.WoodPlanks, Color = WorldPalette.Timber },
+	Metal = { Material = Enum.Material.Metal, Color = WorldPalette.Metal },
+	MetalDark = { Material = Enum.Material.Metal, Color = WorldPalette.MetalDark },
+	Copper = { Material = Enum.Material.Metal, Color = WorldPalette.Copper },
+	Glass = { Material = Enum.Material.Glass, Color = WorldPalette.Glass },
+	NeonAmber = { Material = Enum.Material.Neon, Color = WorldPalette.Amber },
+	NeonTeal = { Material = Enum.Material.Neon, Color = WorldPalette.Teal },
+	Cloth = { Material = Enum.Material.Fabric, Color = WorldPalette.Cloth },
+	Crystal = { Material = Enum.Material.Glass, Color = WorldPalette.Teal },
+}
+
+function WorldPalette.get(key)
+	return WorldPalette.Materials[key] or WorldPalette.Materials.Stone
+end
+
+return WorldPalette
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="77">
         <Properties>
           <string name="Name">WorldState</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -10267,11 +11489,11 @@ return WorldState
       </Item>
     </Item>
   </Item>
-  <Item class="StarterGui" referent="69">
+  <Item class="StarterGui" referent="78">
     <Properties>
       <string name="Name">StarterGui</string>
     </Properties>
-    <Item class="ScreenGui" referent="70">
+    <Item class="ScreenGui" referent="79">
       <Properties>
         <string name="Name">CatalogueUI</string>
         <int name="DisplayOrder">10</int>
@@ -10280,7 +11502,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="71">
+    <Item class="ScreenGui" referent="80">
       <Properties>
         <string name="Name">ContractUI</string>
         <int name="DisplayOrder">10</int>
@@ -10289,7 +11511,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="72">
+    <Item class="ScreenGui" referent="81">
       <Properties>
         <string name="Name">EquipmentUI</string>
         <int name="DisplayOrder">10</int>
@@ -10298,7 +11520,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="73">
+    <Item class="ScreenGui" referent="82">
       <Properties>
         <string name="Name">ExtractionUI</string>
         <int name="DisplayOrder">20</int>
@@ -10307,7 +11529,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="74">
+    <Item class="ScreenGui" referent="83">
       <Properties>
         <string name="Name">MainHUD</string>
         <int name="DisplayOrder">5</int>
@@ -10316,7 +11538,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="75">
+    <Item class="ScreenGui" referent="84">
       <Properties>
         <string name="Name">MapUI</string>
         <int name="DisplayOrder">10</int>
@@ -10325,7 +11547,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="76">
+    <Item class="ScreenGui" referent="85">
       <Properties>
         <string name="Name">OutpostUI</string>
         <int name="DisplayOrder">10</int>
@@ -10334,7 +11556,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="77">
+    <Item class="ScreenGui" referent="86">
       <Properties>
         <string name="Name">ProfileUI</string>
         <int name="DisplayOrder">10</int>
@@ -10343,7 +11565,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="78">
+    <Item class="ScreenGui" referent="87">
       <Properties>
         <string name="Name">ResearchUI</string>
         <int name="DisplayOrder">10</int>
@@ -10352,7 +11574,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="79">
+    <Item class="ScreenGui" referent="88">
       <Properties>
         <string name="Name">ScannerUI</string>
         <int name="DisplayOrder">6</int>
@@ -10361,7 +11583,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="80">
+    <Item class="ScreenGui" referent="89">
       <Properties>
         <string name="Name">SettingsUI</string>
         <int name="DisplayOrder">10</int>
@@ -10371,18 +11593,18 @@ return WorldState
       </Properties>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="81">
+  <Item class="StarterPlayer" referent="90">
     <Properties>
       <string name="Name">StarterPlayer</string>
       <float name="CameraMaxZoomDistance">60</float>
       <float name="CameraMinZoomDistance">6</float>
       <bool name="EnableMouseLockOption">false</bool>
     </Properties>
-    <Item class="StarterPlayerScripts" referent="82">
+    <Item class="StarterPlayerScripts" referent="91">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="LocalScript" referent="83">
+      <Item class="LocalScript" referent="92">
         <Properties>
           <string name="Name">ClientMain</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -10405,7 +11627,7 @@ App.start()
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="84">
+  <Item class="Workspace" referent="93">
     <Properties>
       <string name="Name">Workspace</string>
       <float name="Gravity">196.2</float>
@@ -10414,27 +11636,27 @@ App.start()
       <int name="StreamingMinRadius">512</int>
       <int name="StreamingTargetRadius">1024</int>
     </Properties>
-    <Item class="Folder" referent="85">
+    <Item class="Folder" referent="94">
       <Properties>
         <string name="Name">DiscoverySites</string>
       </Properties>
     </Item>
-    <Item class="Folder" referent="86">
+    <Item class="Folder" referent="95">
       <Properties>
         <string name="Name">EventLocations</string>
       </Properties>
     </Item>
-    <Item class="Folder" referent="87">
+    <Item class="Folder" referent="96">
       <Properties>
         <string name="Name">NPCs</string>
       </Properties>
     </Item>
-    <Item class="Folder" referent="88">
+    <Item class="Folder" referent="97">
       <Properties>
         <string name="Name">OutpostTemplates</string>
       </Properties>
     </Item>
-    <Item class="Folder" referent="89">
+    <Item class="Folder" referent="98">
       <Properties>
         <string name="Name">Regions</string>
       </Properties>

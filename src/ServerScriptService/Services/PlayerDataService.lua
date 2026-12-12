@@ -16,6 +16,7 @@ local RegionProgress = require(ReplicatedStorage.Shared.RegionProgress)
 local Signal = require(ReplicatedStorage.Shared.Signal)
 local Net = require(ReplicatedStorage.Shared.Net)
 local WorldState = require(script.Parent.Parent.World.WorldState)
+local OutpostLayout = require(script.Parent.Parent.World.OutpostLayout)
 
 local PlayerData = {}
 PlayerData.Ready = Signal.new()
@@ -420,7 +421,19 @@ end
 
 function PlayerData.SpawnPosition(data)
 	local def = Regions.get((data and data.region) or "meadowlands") or Regions.get("meadowlands")
+	if def and def.id == "meadowlands" then
+		-- The Meadowlands spawn stands 25 studs in front of the outpost door.
+		return OutpostLayout.SpawnPosition
+	end
 	return Regions.spawnWorld(def)
+end
+
+function PlayerData.SpawnCFrame(data)
+	local def = Regions.get((data and data.region) or "meadowlands") or Regions.get("meadowlands")
+	if def and def.id == "meadowlands" then
+		return CFrame.lookAt(OutpostLayout.SpawnPosition, OutpostLayout.SpawnLookAt)
+	end
+	return CFrame.new(PlayerData.SpawnPosition(data))
 end
 
 function PlayerData.Teleport(player, position)
@@ -479,7 +492,8 @@ local function onCharacter(player)
 		local character = player.Character or player.CharacterAdded:Wait()
 		local root = character:WaitForChild("HumanoidRootPart", 8)
 		if root then
-			root.CFrame = CFrame.new(PlayerData.SpawnPosition(PlayerData.Get(player)))
+			-- Face the outpost door so the first frame shows the building and sign.
+			root.CFrame = PlayerData.SpawnCFrame(PlayerData.Get(player))
 		end
 		local humanoid = character:WaitForChild("Humanoid", 8)
 		if humanoid then

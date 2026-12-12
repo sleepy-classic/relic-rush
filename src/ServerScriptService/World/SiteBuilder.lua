@@ -103,34 +103,20 @@ function SiteBuilder.Build(site, parent)
 	ring.CanQuery = false
 	ring.Parent = model
 
+	local pole = newPart(model, "MarkerPost", Vector3.new(0.3, 4.4, 0.3), baseCFrame * CFrame.new(3, 2.2, -2.4), Color3.fromRGB(96, 102, 110), Enum.Material.Metal)
+	pole.CanQuery = false
+
 	local beacon = Instance.new("Part")
 	beacon.Name = "Beacon"
-	beacon.Size = Vector3.new(0.6, 0.6, 0.6)
-	beacon.CFrame = baseCFrame * CFrame.new(0, 9, 0)
+	beacon.Size = Vector3.new(0.9, 0.9, 0.9)
+	beacon.CFrame = baseCFrame * CFrame.new(3, 4.7, -2.4)
 	beacon.Color = accent
 	beacon.Material = Enum.Material.Neon
 	beacon.Anchored = true
 	beacon.CanCollide = false
 	beacon.CanQuery = false
+	beacon.CastShadow = false
 	beacon.Parent = model
-
-	local billboard = Instance.new("BillboardGui")
-	billboard.Name = "Tag"
-	billboard.Size = UDim2.fromOffset(180, 40)
-	billboard.StudsOffset = Vector3.new(0, 11, 0)
-	billboard.AlwaysOnTop = false
-	billboard.MaxDistance = 140
-	billboard.Parent = beacon
-
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.fromScale(1, 1)
-	label.BackgroundTransparency = 1
-	label.Font = Enum.Font.Arcade
-	label.TextSize = 15
-	label.TextColor3 = accent
-	label.TextStrokeTransparency = 0.4
-	label.Text = def and def.name or site.type
-	label.Parent = billboard
 
 	model.PrimaryPart = beacon
 	return model
@@ -145,20 +131,8 @@ function SiteBuilder.Refresh(site)
 	if beacon then
 		beacon.Transparency = site.active and 0 or 1
 	end
-	local tag = beacon and beacon:FindFirstChild("Tag")
-	local label = tag and tag:FindFirstChildWhichIsA("TextLabel")
-	if label then
-		if site.active then
-			local def = SiteTypes.get(site.type)
-			label.Text = def and def.name or site.type
-			label.TextColor3 = def and def.color or Color3.fromRGB(240, 180, 90)
-		else
-			label.Text = "Worked out"
-			label.TextColor3 = Color3.fromRGB(150, 150, 150)
-		end
-	end
 	for _, child in ipairs(model:GetChildren()) do
-		if child:IsA("BasePart") and child.Name ~= "Base" then
+		if child:IsA("BasePart") and child.Name ~= "Base" and child.Name ~= "Beacon" and child.Name ~= "MarkerPost" then
 			child.Transparency = site.active and 0 or 0.65
 		end
 	end

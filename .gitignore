@@ -12,3 +12,4 @@ tools/generated_tests.luau
 # Build output other than the committed place
 *.rbxl
 *.rbxlx.lock
+tools/art_check.luau

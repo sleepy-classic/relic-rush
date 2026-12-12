@@ -106,33 +106,57 @@
     "Lighting": {
       "$className": "Lighting",
       "$properties": {
-        "Ambient": [0.16, 0.18, 0.21],
-        "OutdoorAmbient": [0.42, 0.46, 0.5],
-        "Brightness": 2.2,
-        "ClockTime": 15.2,
+        "Technology": "Future",
+        "Ambient": [0.2, 0.22, 0.24],
+        "OutdoorAmbient": [0.46, 0.5, 0.54],
+        "Brightness": 2,
+        "ClockTime": 15,
         "GeographicLatitude": 12,
-        "EnvironmentDiffuseScale": 0.45,
-        "EnvironmentSpecularScale": 0.35,
-        "ShadowSoftness": 0.3
+        "EnvironmentDiffuseScale": 0.4,
+        "EnvironmentSpecularScale": 0.5,
+        "ShadowSoftness": 0.3,
+        "GlobalShadows": true,
+        "ExposureCompensation": 0.2
       },
       "Atmosphere": {
         "$className": "Atmosphere",
         "$properties": {
-          "Density": 0.32,
+          "Density": 0.3,
           "Offset": 0.1,
-          "Color": [0.78, 0.8, 0.82],
-          "Decay": [0.36, 0.42, 0.48],
-          "Glare": 0.15,
-          "Haze": 1.2
+          "Color": [0.88, 0.85, 0.79],
+          "Decay": [0.42, 0.4, 0.36],
+          "Glare": 0.1,
+          "Haze": 1.5
+        }
+      },
+      "Sky": {
+        "$className": "Sky",
+        "$properties": {
+          "SkyboxBk": "rbxasset://textures/sky/sky512_bk.tex",
+          "SkyboxDn": "rbxasset://textures/sky/sky512_dn.tex",
+          "SkyboxFt": "rbxasset://textures/sky/sky512_ft.tex",
+          "SkyboxLf": "rbxasset://textures/sky/sky512_lf.tex",
+          "SkyboxRt": "rbxasset://textures/sky/sky512_rt.tex",
+          "SkyboxUp": "rbxasset://textures/sky/sky512_up.tex",
+          "SunAngularSize": 18,
+          "MoonAngularSize": 12
+        }
+      },
+      "Clouds": {
+        "$className": "Clouds",
+        "$properties": {
+          "Cover": 0.45,
+          "Density": 0.4,
+          "Color": [1, 0.97, 0.92]
         }
       },
       "Bloom": {
         "$className": "BloomEffect",
-        "$properties": { "Intensity": 0.35, "Size": 20, "Threshold": 1.1 }
+        "$properties": { "Intensity": 0.6, "Size": 24, "Threshold": 1.2 }
       },
       "ColorCorrection": {
         "$className": "ColorCorrectionEffect",
-        "$properties": { "Brightness": 0, "Contrast": 0.08, "Saturation": 0.04, "TintColor": [1, 0.99, 0.96] }
+        "$properties": { "Brightness": 0, "Contrast": 0.05, "Saturation": 0.05, "TintColor": [1, 0.99, 0.95] }
       }
     }
   }
