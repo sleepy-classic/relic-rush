@@ -18,6 +18,8 @@ local WorldState = require(script.Parent.Parent.World.WorldState)
 local PlayerData = require(script.Parent.PlayerDataService)
 local RelicService = require(script.Parent.RelicService)
 local ContractService = require(script.Parent.ContractService)
+local EventService = require(script.Parent.EventService)
+local GoalService = require(script.Parent.GoalService)
 local TutorialService = require(script.Parent.TutorialService)
 
 local ExtractionService = {}
@@ -114,7 +116,7 @@ local function start(player, payload)
 		),
 		duration = Balance.Extraction.roundSeconds * (simplified and 1.35 or 1),
 		stability = 100,
-		bonus = stats.qualityBonus or 0,
+		bonus = (stats.qualityBonus or 0) + EventService.QualityBonus(),
 		hits = 0,
 		careful = false,
 		carefulUsed = false,
@@ -248,11 +250,12 @@ local function finish(player)
 		return { ok = false, error = "Backpack full. Sell, research or display a relic first." }
 	end
 
-	-- Server-side luck is applied to the rarity roll. A sandstorm adds a little.
+	-- Server-side luck is applied to the rarity roll. A sandstorm adds a little,
+	-- and a running server event adds its own bonus.
 	local weather = Weather.forRegion(data.region, os.time())
 	local dataForRoll = {
 		region = data.region,
-		derivedLuck = stats.luck + (weather and weather.luckBonus or 0),
+		derivedLuck = stats.luck + (weather and weather.luckBonus or 0) + EventService.LuckBonus(),
 	}
 	local stabilityBonus = (session.stability - 70) * 0.35
 	local record, def, siteDef = RelicService.generate(dataForRoll, site, session.bonus, stabilityBonus)
@@ -308,6 +311,9 @@ local function finish(player)
 		amount = 1,
 	})
 	TutorialService.advance(player, "extract")
+	-- Event credit and daily/weekly goal progress, both server-side.
+	EventService.Mark(player)
+	GoalService.track(player, { kind = "relic", amount = 1, region = record.region })
 	clear(player)
 	PlayerData.PushState(player)
 

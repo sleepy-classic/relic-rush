@@ -1345,20 +1345,47 @@ function HUD.init(app)
 	toastLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 
 	app.onState(HUD.update)
+
+	-- One string rebuild a second keeps the event countdown honest without any
+	-- extra network traffic and without moving the HUD layout.
+	task.spawn(function()
+		while true do
+			task.wait(1)
+			renderStatus()
+		end
+	end)
 end
 
-function HUD.update(state)
+-- The status line keeps its own copy of the last state so the event
+-- countdown can tick between server pushes.
+local statusState = nil
+local statusAt = 0
+
+local function renderStatus()
+	local state = statusState
 	if not state then
 		return
 	end
 	local region = Regions.get(state.region)
 	widgets.region.Text = string.upper(region and region.name or "UNKNOWN")
+	local elapsed = math.max(0, os.clock() - statusAt)
 	local server = state.server or {}
 	local bits = {
 		string.upper(region and region.name or ""),
 		string.format("%d SITES", #(state.sites or {})),
 		string.format("%d/%d PLAYERS", server.count or 1, server.max or 12),
 	}
+	-- The server event keeps its countdown in the existing status line, so the
+	-- HUD layout stays as it is.
+	local event = state.event
+	if event then
+		local left = math.max(0, math.floor((event.secondsLeft or 0) - elapsed + 0.5))
+		if event.active then
+			table.insert(bits, string.format("%s %ds", string.upper(event.short or event.name), left))
+		else
+			table.insert(bits, string.format("%s IN %ds", string.upper(event.short or event.name), left))
+		end
+	end
 	local weather = state.weather
 	if weather then
 		if weather.active then
@@ -1376,6 +1403,15 @@ function HUD.update(state)
 	else
 		widgets.regionSub.TextColor3 = Theme.Color.TextMuted
 	end
+end
+
+function HUD.update(state)
+	if not state then
+		return
+	end
+	statusState = state
+	statusAt = os.clock()
+	renderStatus()
 	widgets.cash.value.Text = "$" .. Util.formatNumber(state.cash)
 	widgets.research.value.Text = Util.formatNumber(state.researchPoints)
 	local carry = state.derived and state.derived.carry or 8
@@ -1424,12 +1460,15 @@ local Regions = require(ReplicatedStorage.Config.Regions)
 local Outpost = require(ReplicatedStorage.Config.Outpost)
 local Balance = require(ReplicatedStorage.Config.Balance)
 local Tutorial = require(ReplicatedStorage.Config.Tutorial)
+local PrestigeMath = require(ReplicatedStorage.Shared.Prestige)
 
 local Panels = {}
 
 local appRef = nil
 local panels = {}
 local catalogueFilter = { family = "all", rarity = "all", owned = "all" }
+-- The last prestige preview the server sent. Cleared on confirm or cancel.
+local prestigePreview = nil
 
 local function clearBody(body)
 	UIBuild.clearBody(body)
@@ -2300,12 +2339,157 @@ local function renderOutpost(state)
 end
 
 -- CONTRACTS -----------------------------------------------------------------
+local function renderGoalSection(body, title, subtitle, list, period)
+	section(body, title, subtitle)
+	if #list == 0 then
+		UIBuild.text({
+			Parent = body,
+			Text = "No goals in this period yet.",
+			TextSize = 10,
+			TextColor3 = Theme.Color.TextDim,
+			Size = UDim2.new(1, 0, 0, 18),
+		})
+		return
+	end
+	for _, goal in ipairs(list) do
+		local row = card(body, 80)
+		local complete = goal.progress >= goal.target
+		UIBuild.text({
+			Parent = row,
+			Text = string.upper(goal.title),
+			Font = Theme.Font.Display,
+			TextSize = 13,
+			TextColor3 = goal.claimed and Theme.Color.TextDim or Theme.Color.Text,
+			Position = UDim2.fromOffset(12, 8),
+			Size = UDim2.new(1, -160, 0, 18),
+			TextTruncate = Enum.TextTruncate.AtEnd,
+		})
+		UIBuild.text({
+			Parent = row,
+			Text = goal.desc,
+			TextSize = 10,
+			TextColor3 = Theme.Color.TextMuted,
+			Position = UDim2.fromOffset(12, 26),
+			Size = UDim2.new(1, -160, 0, 14),
+			TextTruncate = Enum.TextTruncate.AtEnd,
+		})
+		local bar = UIBuild.bar(row, { color = complete and Theme.Color.Success or Theme.Color.Teal })
+		bar.track.Position = UDim2.fromOffset(12, 46)
+		bar.track.Size = UDim2.new(0.5, -12, 0, 8)
+		bar.set(math.clamp(goal.progress / goal.target, 0, 1))
+		UIBuild.text({
+			Parent = row,
+			Text = string.format("%d / %d · $%s + %d RP", goal.progress, goal.target,
+				Util.formatNumber(goal.reward.cash), goal.reward.research),
+			TextSize = 9,
+			TextColor3 = Theme.Color.TextMuted,
+			Position = UDim2.fromOffset(12, 58),
+			Size = UDim2.new(1, -160, 0, 14),
+		})
+		if goal.claimed then
+			UIBuild.chip(row, "Claimed", Theme.Color.PanelAlt, {
+				size = UDim2.fromOffset(104, 28),
+				position = UDim2.new(1, -116, 0, 24),
+				textColor = Theme.Color.TextDim,
+			})
+		elseif complete then
+			local claim = UIBuild.button(row, "Claim", {
+				style = "primary",
+				size = UDim2.fromOffset(104, 34),
+				position = UDim2.new(1, -116, 0, 22),
+				height = 34,
+				textSize = 11,
+			})
+			claim.Activated:Connect(function()
+				appRef.request("ClaimGoal", { period = period, id = goal.id })
+			end)
+		else
+			UIBuild.chip(row, "IN PROGRESS", Theme.Color.TealDim, {
+				size = UDim2.fromOffset(104, 26),
+				position = UDim2.new(1, -116, 0, 24),
+			})
+		end
+	end
+end
+
+local function renderEventSection(body, event)
+	section(body, "Server event", "One event at a time. Everyone in this server shares it and the reward.")
+	if not event then
+		UIBuild.text({
+			Parent = body,
+			Text = "No event data yet.",
+			TextSize = 10,
+			TextColor3 = Theme.Color.TextDim,
+			Size = UDim2.new(1, 0, 0, 18),
+		})
+		return
+	end
+	local row = card(body, 132)
+	UIBuild.text({
+		Parent = row,
+		Text = string.upper(event.name),
+		Font = Theme.Font.Display,
+		TextSize = 14,
+		TextColor3 = Theme.Color.Amber,
+		Position = UDim2.fromOffset(12, 8),
+		Size = UDim2.new(1, -140, 0, 18),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	})
+	UIBuild.chip(row, event.active and string.format("LIVE %ds", event.secondsLeft or 0) or string.format("IN %ds", event.secondsLeft or 0),
+		event.active and Theme.Color.AmberDim or Theme.Color.PanelAlt, {
+			size = UDim2.fromOffset(104, 24),
+			position = UDim2.new(1, -116, 0, 8),
+			textColor = event.active and Theme.Color.Text or Theme.Color.TextDim,
+		})
+	UIBuild.text({
+		Parent = row,
+		Text = event.desc or "",
+		TextSize = 9,
+		TextColor3 = Theme.Color.TextMuted,
+		Position = UDim2.fromOffset(12, 28),
+		Size = UDim2.new(1, -24, 0, 26),
+		TextWrapped = true,
+		TextYAlignment = Enum.TextYAlignment.Top,
+	})
+	UIBuild.text({
+		Parent = row,
+		Text = event.effect or "",
+		TextSize = 10,
+		TextColor3 = Theme.Color.Teal,
+		Position = UDim2.fromOffset(12, 58),
+		Size = UDim2.new(1, -24, 0, 16),
+	})
+	UIBuild.text({
+		Parent = row,
+		Text = string.format("Reward: $%s and %d research, paid once when the event ends.",
+			Util.formatNumber((event.reward and event.reward.cash) or 0), (event.reward and event.reward.research) or 0),
+		TextSize = 9,
+		TextColor3 = Theme.Color.Amber,
+		Position = UDim2.fromOffset(12, 78),
+		Size = UDim2.new(1, -24, 0, 16),
+	})
+	UIBuild.text({
+		Parent = row,
+		Text = string.format("%d explorer(s) taking part. Dig once during the event to qualify.", event.participants or 0),
+		TextSize = 9,
+		TextColor3 = Theme.Color.TextDim,
+		Position = UDim2.fromOffset(12, 96),
+		Size = UDim2.new(1, -24, 0, 16),
+	})
+end
+
 local function renderContracts(state)
 	local panel = panels.ContractUI
 	clearBody(panel.modal.body)
 	local body = panel.modal.body
 	panel.modal.subtitle.Text = string.format("%d completed · %d of %d slots used",
 		state.contracts.completed or 0, #(state.contracts.slots or {}), Contracts.maxActive)
+
+	renderEventSection(body, state.event)
+
+	local goals = state.goals or { daily = {}, weekly = {} }
+	renderGoalSection(body, "Daily goals", "Reset at 00:00 UTC every day. The reward pays once.", goals.daily or {}, "daily")
+	renderGoalSection(body, "Weekly goals", "Reset Monday 00:00 UTC. The reward pays once.", goals.weekly or {}, "weekly")
 
 	section(body, "Active contracts", "Progress is tracked by the server as you scan, dig and sell.")
 	if #(state.contracts.slots or {}) == 0 then
@@ -2545,22 +2729,183 @@ local function renderProfile(state)
 		appRef.request("Tutorial", { command = "replay" })
 		appRef.closePanel()
 	end)
-	local prestige = UIBuild.new("Frame", {
-		Parent = body,
-		BackgroundColor3 = Theme.Color.Panel,
-		BorderSizePixel = 0,
-		Size = UDim2.new(1, 0, 0, 54),
-	})
-	UIBuild.corner(prestige, Theme.Radius.Small)
+	-- Expedition Prestige: real reset, previewed before confirm.
+	section(body, "Expedition Prestige", "Optional long-term reset. Nothing resets until you confirm it.")
+	local level = PrestigeMath.count(state)
+	local current = PrestigeMath.bonusFor(level)
+	local requirement = PrestigeMath.requirement(state)
+	local tokens = (state.prestige and state.prestige.tokens) or 0
+	local summary = card(body, 152)
 	UIBuild.text({
-		Parent = prestige,
-		Text = "Expedition Prestige is planned for the long-term milestone (M5). It is not active and no reset is offered.",
-		TextSize = 9,
-		TextColor3 = Theme.Color.TextDim,
+		Parent = summary,
+		Text = string.format("PRESTIGE LEVEL %d", level),
+		Font = Theme.Font.Display,
+		TextSize = 14,
+		TextColor3 = Theme.Color.Amber,
 		Position = UDim2.fromOffset(12, 8),
-		Size = UDim2.new(1, -24, 0, 38),
+		Size = UDim2.new(1, -150, 0, 18),
+	})
+	UIBuild.chip(summary, string.format("%d TOKENS", tokens), Theme.Color.TealDim, {
+		size = UDim2.fromOffset(104, 24),
+		position = UDim2.new(1, -116, 0, 8),
+	})
+	UIBuild.text({
+		Parent = summary,
+		Text = string.format("RESEARCH +%d%% · SALES +%d%% · LUCK +%d%% · DISPLAY +%d",
+			math.floor(current.researchMult * 100 + 0.5),
+			math.floor(current.sellMult * 100 + 0.5),
+			math.floor(current.luck * 100 + 0.5),
+			current.museumSlots),
+		TextSize = 10,
+		TextColor3 = Theme.Color.Teal,
+		Position = UDim2.fromOffset(12, 30),
+		Size = UDim2.new(1, -24, 0, 16),
+	})
+	UIBuild.text({
+		Parent = summary,
+		Text = string.format("Needs %d relics recovered and $%s earned. You have %d relics and $%s.",
+			requirement.relicsNeed, Util.formatNumber(requirement.cashNeed),
+			requirement.relics, Util.formatNumber(requirement.cashEarned)),
+		TextSize = 9,
+		TextColor3 = requirement.met and Theme.Color.Teal or Theme.Color.TextMuted,
+		Position = UDim2.fromOffset(12, 52),
+		Size = UDim2.new(1, -24, 0, 32),
 		TextWrapped = true,
 	})
+	UIBuild.text({
+		Parent = summary,
+		Text = "Your relics, museum displays, catalogue and lifetime stats never reset.",
+		TextSize = 9,
+		TextColor3 = Theme.Color.TextDim,
+		Position = UDim2.fromOffset(12, 92),
+		Size = UDim2.new(1, -24, 0, 16),
+	})
+	local previewButton = UIBuild.button(summary, "Preview prestige", {
+		style = requirement.met and "primary" or "ghost",
+		size = UDim2.new(1, -24, 0, 34),
+		position = UDim2.fromOffset(12, 112),
+		height = 34,
+		textSize = 11,
+	})
+	previewButton.Activated:Connect(function()
+		local ok, plan = appRef.request("Prestige", { command = "preview" })
+		if ok and plan then
+			prestigePreview = plan
+			renderProfile(appRef.state)
+		end
+	end)
+
+	if prestigePreview then
+		local plan = prestigePreview
+		section(body, string.format("Prestige %d plan", plan.nextLevel), "This is exactly what the server will do when you confirm.")
+		local header = card(body, 58)
+		UIBuild.text({
+			Parent = header,
+			Text = string.format("RESEARCH +%d%% to +%d%% · SALES +%d%% to +%d%% · STARTING CASH $%s",
+				math.floor(plan.current.researchMult * 100 + 0.5),
+				math.floor(plan.bonus.researchMult * 100 + 0.5),
+				math.floor(plan.current.sellMult * 100 + 0.5),
+				math.floor(plan.bonus.sellMult * 100 + 0.5),
+				Util.formatNumber(plan.bonus.startingCash)),
+			TextSize = 10,
+			TextColor3 = Theme.Color.Teal,
+			Position = UDim2.fromOffset(12, 8),
+			Size = UDim2.new(1, -24, 0, 16),
+			TextWrapped = true,
+		})
+		UIBuild.text({
+			Parent = header,
+			Text = string.format("Kept: %d relic records, %d on display, %d catalogue entries.", plan.relics, plan.displayed, plan.discovered),
+			TextSize = 10,
+			TextColor3 = Theme.Color.Amber,
+			Position = UDim2.fromOffset(12, 30),
+			Size = UDim2.new(1, -24, 0, 20),
+			TextWrapped = true,
+		})
+
+		local resetCard = card(body, 30 + #plan.resets * 14)
+		UIBuild.text({
+			Parent = resetCard,
+			Text = "RESETS",
+			Font = Theme.Font.Display,
+			TextSize = 11,
+			TextColor3 = Theme.Color.Danger,
+			Position = UDim2.fromOffset(12, 8),
+			Size = UDim2.new(1, -24, 0, 16),
+		})
+		for index, line in ipairs(plan.resets) do
+			UIBuild.text({
+				Parent = resetCard,
+				Text = "· " .. line,
+				TextSize = 9,
+				TextColor3 = Theme.Color.TextMuted,
+				Position = UDim2.fromOffset(12, 24 + (index - 1) * 14),
+				Size = UDim2.new(1, -24, 0, 14),
+			})
+		end
+
+		local keepCard = card(body, 34 + #plan.keeps * 14)
+		UIBuild.text({
+			Parent = keepCard,
+			Text = "KEEPS",
+			Font = Theme.Font.Display,
+			TextSize = 11,
+			TextColor3 = Theme.Color.Success,
+			Position = UDim2.fromOffset(12, 8),
+			Size = UDim2.new(1, -24, 0, 16),
+		})
+		for index, line in ipairs(plan.keeps) do
+			UIBuild.text({
+				Parent = keepCard,
+				Text = "· " .. line,
+				TextSize = 9,
+				TextColor3 = Theme.Color.TextMuted,
+				Position = UDim2.fromOffset(12, 26 + (index - 1) * 14),
+				Size = UDim2.new(1, -24, 0, 14),
+			})
+		end
+
+		if not plan.available then
+			UIBuild.text({
+				Parent = body,
+				Text = "You cannot confirm yet. Reach the requirement first.",
+				TextSize = 10,
+				TextColor3 = Theme.Color.Warning,
+				Size = UDim2.new(1, 0, 0, 18),
+			})
+		end
+
+		local actions = UIBuild.new("Frame", {
+			Parent = body,
+			BackgroundTransparency = 1,
+			Size = UDim2.new(1, 0, 0, 44),
+		})
+		local cancel = UIBuild.button(actions, "Cancel", {
+			style = "ghost",
+			size = UDim2.fromOffset(140, 40),
+			position = UDim2.fromOffset(0, 0),
+			height = 40,
+			textSize = 11,
+		})
+		cancel.Activated:Connect(function()
+			prestigePreview = nil
+			renderProfile(appRef.state)
+		end)
+		if plan.available then
+			local confirm = UIBuild.button(actions, string.format("Confirm prestige %d", plan.nextLevel), {
+				style = "primary",
+				size = UDim2.new(1, -156, 0, 40),
+				position = UDim2.fromOffset(156, 0),
+				height = 40,
+				textSize = 11,
+			})
+			confirm.Activated:Connect(function()
+				appRef.request("Prestige", { command = "confirm" })
+				prestigePreview = nil
+				renderProfile(appRef.state)
+			end)
+		end
+	end
 end
 
 -- SETTINGS ------------------------------------------------------------------
@@ -3421,7 +3766,7 @@ Balance.Players = {
 	max = 12,
 }
 Balance.StartingResearch = 0
-Balance.ProfileVersion = 3
+Balance.ProfileVersion = 4
 
 -- Stat breakdown. Every upgrade, research node and outpost station adds to
 -- these numbers; nothing is multiplied except the two explicit multipliers.
@@ -4017,6 +4362,133 @@ return Equipment
       </Item>
       <Item class="ModuleScript" referent="19">
         <Properties>
+          <string name="Name">Events</string>
+          <string name="Source"><![CDATA[--!nocheck
+-- Server events: one event at a time, on a fixed clock every server shares.
+-- Each event changes luck or research, and pays a reward when it ends.
+local Events = {}
+
+-- Six minutes of calm, then a three and a half minute event. The clock is
+-- derived from os.time(), so every server and the tests agree on the schedule.
+Events.cycleSeconds = 600
+Events.activeSeconds = 210
+Events.tickSeconds = 2
+
+Events.list = {
+	{
+		id = "meteor_shower",
+		name = "Meteor Shower",
+		short = "METEOR",
+		desc = "Anomaly fragments fall across the regions. Every find rolls with more luck.",
+		effect = "Luck +12% on every relic roll.",
+		luckBonus = 0.12,
+		researchMult = 1,
+		reward = { cash = 420, research = 30 },
+	},
+	{
+		id = "relic_rush",
+		name = "Relic Rush",
+		short = "RUSH",
+		desc = "Signal noise sharpens. Clean cuts come easier while the rush lasts.",
+		effect = "Luck +8% and +6 quality on every find.",
+		luckBonus = 0.08,
+		qualityBonus = 6,
+		researchMult = 1,
+		reward = { cash = 360, research = 26 },
+	},
+	{
+		id = "sandstorm_surge",
+		name = "Sandstorm Surge",
+		short = "SURGE",
+		desc = "A dry front lifts the old caches toward the surface.",
+		effect = "Luck +6% on every relic roll.",
+		luckBonus = 0.06,
+		researchMult = 1,
+		reward = { cash = 300, research = 22 },
+	},
+	{
+		id = "research_convoy",
+		name = "Research Convoy",
+		short = "CONVOY",
+		desc = "A shared shipment reaches the outpost. Research from every relic pays double.",
+		effect = "Research points doubled.",
+		luckBonus = 0,
+		researchMult = 2,
+		reward = { cash = 260, research = 60 },
+	},
+}
+
+function Events.get(id)
+	for _, def in ipairs(Events.list) do
+		if def.id == id then
+			return def
+		end
+	end
+	return nil
+end
+
+return Events
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="20">
+        <Properties>
+          <string name="Name">Goals</string>
+          <string name="Source"><![CDATA[--!nocheck
+-- Daily and weekly goals. Small, repeatable targets with a cash and research
+-- reward. Core progression never depends on a streak: these only add on top.
+-- Kinds match the events the services already send: relic, scan, sell,
+-- research, display, contract.
+local Goals = {}
+
+Goals.periods = { "daily", "weekly" }
+
+Goals.daily = {
+	{ id = "daily_field_work", title = "Field Work", desc = "Recover 5 relics.", kind = "relic", target = 5,
+		reward = { cash = 350, research = 20 } },
+	{ id = "daily_signal_sweep", title = "Signal Sweep", desc = "Survey 12 signals.", kind = "scan", target = 12,
+		reward = { cash = 250, research = 15 } },
+	{ id = "daily_cash_out", title = "Cash Out", desc = "Sell 3 relics at the outpost.", kind = "sell", target = 3,
+		reward = { cash = 300, research = 12 } },
+	{ id = "daily_gallery", title = "Gallery Day", desc = "Put 1 relic on display.", kind = "display", target = 1,
+		reward = { cash = 200, research = 25 } },
+}
+
+Goals.weekly = {
+	{ id = "weekly_field_work", title = "Week of Digs", desc = "Recover 30 relics.", kind = "relic", target = 30,
+		reward = { cash = 2500, research = 150 } },
+	{ id = "weekly_cash_out", title = "Week of Sales", desc = "Sell 15 relics.", kind = "sell", target = 15,
+		reward = { cash = 1800, research = 110 } },
+	{ id = "weekly_contracts", title = "Contract Runner", desc = "Complete 4 field contracts.", kind = "contract", target = 4,
+		reward = { cash = 2200, research = 140 } },
+	{ id = "weekly_research", title = "Lab Week", desc = "Research 10 relics.", kind = "research", target = 10,
+		reward = { cash = 1600, research = 90 } },
+}
+
+function Goals.listFor(period)
+	if period == "daily" then
+		return Goals.daily
+	elseif period == "weekly" then
+		return Goals.weekly
+	end
+	return {}
+end
+
+function Goals.get(period, id)
+	for _, def in ipairs(Goals.listFor(period)) do
+		if def.id == id then
+			return def
+		end
+	end
+	return nil
+end
+
+return Goals
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="21">
+        <Properties>
           <string name="Name">Outpost</string>
           <string name="Source"><![CDATA[--!nocheck
 -- Outpost stations. Levels 1-4 each, cash upgrades, stat bonuses and a visible
@@ -4144,7 +4616,60 @@ return Outpost
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="20">
+      <Item class="ModuleScript" referent="22">
+        <Properties>
+          <string name="Name">Prestige</string>
+          <string name="Source"><![CDATA[--!nocheck
+-- Expedition Prestige: the optional long-term reset. One config, so the plan
+-- the player reads and the reset the server runs cannot disagree.
+local Prestige = {}
+
+-- Lifetime work, never current cash, so a reset cannot loop back to itself.
+Prestige.require = {
+	relics = 30, -- total extractions over the profile's whole life
+	cashEarned = 7500, -- lifetime cash earned, not the cash on hand
+}
+
+Prestige.startingCash = 250
+Prestige.maxLevel = 20
+
+-- Every level adds these. Nothing is taken away from the player's collection.
+Prestige.perLevel = {
+	researchMult = 0.15, -- +15% research points
+	sellMult = 0.05, -- +5% sale value
+	luck = 0.01, -- +1% luck on rarity rolls
+	startingCash = 200, -- extra starting cash after the reset
+	slotsEvery = 2, -- one extra museum slot every two levels
+}
+Prestige.maxLuck = 0.15
+
+-- The reset swaps progression for a permanent bonus. The relic records, the
+-- discovery catalogue, the museum and the lifetime stats never reset.
+Prestige.resets = {
+	"Cash goes back to the prestige starting cash.",
+	"Research points and research projects reset.",
+	"Equipment goes back to the starting scanner and excavator.",
+	"Outpost stations go back to level 1.",
+	"Regions relock and you return to the Meadowlands outpost.",
+	"Contract slots clear. The completed count stays.",
+	"Surveyed sites and shortcuts reset.",
+}
+
+Prestige.keeps = {
+	"Every relic in your backpack and on display.",
+	"Your discovery catalogue and collection record.",
+	"Lifetime stats, best quality and best rarity.",
+	"Museum displays, favourite and locked relics.",
+	"Daily and weekly goals.",
+	"Prestige level and tokens.",
+	"Settings, tutorial status and achievements.",
+}
+
+return Prestige
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="23">
         <Properties>
           <string name="Name">Regions</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -4420,7 +4945,7 @@ return Regions
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="21">
+      <Item class="ModuleScript" referent="24">
         <Properties>
           <string name="Name">Research</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -4532,7 +5057,7 @@ return Research
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="22">
+      <Item class="ModuleScript" referent="25">
         <Properties>
           <string name="Name">Tutorial</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -4594,11 +5119,11 @@ return Tutorial
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="23">
+    <Item class="Folder" referent="26">
       <Properties>
         <string name="Name">DataDefinitions</string>
       </Properties>
-      <Item class="ModuleScript" referent="24">
+      <Item class="ModuleScript" referent="27">
         <Properties>
           <string name="Name">Families</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -4692,7 +5217,7 @@ return Families
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="25">
+      <Item class="ModuleScript" referent="28">
         <Properties>
           <string name="Name">Rarities</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -4828,7 +5353,7 @@ return Rarities
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="26">
+      <Item class="ModuleScript" referent="29">
         <Properties>
           <string name="Name">Relics</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5116,7 +5641,7 @@ return Relics
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="27">
+      <Item class="ModuleScript" referent="30">
         <Properties>
           <string name="Name">SiteTypes</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5216,26 +5741,26 @@ return SiteTypes
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="28">
+    <Item class="Folder" referent="31">
       <Properties>
         <string name="Name">Remotes</string>
       </Properties>
-      <Item class="RemoteEvent" referent="29">
+      <Item class="RemoteEvent" referent="32">
         <Properties>
           <string name="Name">Push</string>
         </Properties>
       </Item>
-      <Item class="RemoteFunction" referent="30">
+      <Item class="RemoteFunction" referent="33">
         <Properties>
           <string name="Name">Request</string>
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="31">
+    <Item class="Folder" referent="34">
       <Properties>
         <string name="Name">Shared</string>
       </Properties>
-      <Item class="ModuleScript" referent="32">
+      <Item class="ModuleScript" referent="35">
         <Properties>
           <string name="Name">ContractBoard</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5282,7 +5807,7 @@ return ContractBoard
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="33">
+      <Item class="ModuleScript" referent="36">
         <Properties>
           <string name="Name">ContractProgress</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5341,7 +5866,7 @@ return ContractProgress
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="34">
+      <Item class="ModuleScript" referent="37">
         <Properties>
           <string name="Name">Coolant</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5399,7 +5924,286 @@ return Coolant
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="35">
+      <Item class="ModuleScript" referent="38">
+        <Properties>
+          <string name="Name">EventReward</string>
+          <string name="Source"><![CDATA[--!nocheck
+-- EventReward: pays one event reward per cycle, once per player. The profile
+-- keeps a small paid table, so a rejoin or a late push cannot pay twice.
+local EventReward = {}
+
+local MAX_HISTORY = 8
+
+function EventReward.key(cycleKey)
+	return "c" .. tostring(math.floor(tonumber(cycleKey) or 0))
+end
+
+function EventReward.paid(data, cycleKey)
+	if type(data) ~= "table" or type(data.events) ~= "table" then
+		return false
+	end
+	if type(data.events.paid) ~= "table" then
+		return false
+	end
+	return data.events.paid[EventReward.key(cycleKey)] ~= nil
+end
+
+-- Returns { eventId, cash, research, cycleKey } once, or nil and a reason.
+function EventReward.claim(data, cycleKey, def)
+	if type(data) ~= "table" or type(def) ~= "table" or type(def.reward) ~= "table" then
+		return nil, "no_event"
+	end
+	if type(data.events) ~= "table" then
+		data.events = {}
+	end
+	if type(data.events.paid) ~= "table" then
+		data.events.paid = {}
+	end
+	local key = EventReward.key(cycleKey)
+	if data.events.paid[key] then
+		return nil, "already_paid"
+	end
+	local total = 0
+	for _ in pairs(data.events.paid) do
+		total = total + 1
+	end
+	if total >= MAX_HISTORY then
+		-- Only the last few cycles matter for a replay check.
+		data.events.paid = {}
+	end
+	data.events.paid[key] = def.id
+	data.events.lastEvent = def.id
+	data.events.lastPaidCycle = math.floor(tonumber(cycleKey) or 0)
+	local cash = math.max(0, math.floor(tonumber(def.reward.cash) or 0))
+	local research = math.max(0, math.floor(tonumber(def.reward.research) or 0))
+	return {
+		eventId = def.id,
+		cash = cash,
+		research = research,
+		cycleKey = math.floor(tonumber(cycleKey) or 0),
+	}
+end
+
+return EventReward
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="39">
+        <Properties>
+          <string name="Name">EventSchedule</string>
+          <string name="Source"><![CDATA[--!nocheck
+-- EventSchedule: one server event at a time on a fixed clock. Pure maths on
+-- os.time(), so the server, the HUD countdown and the tests agree.
+local EventSchedule = {}
+
+-- Returns the phase for a timestamp:
+--   cycleKey   the clock index, used to pay each event once
+--   eventIndex which event in the list runs this cycle
+--   active     true during the event window
+--   secondsLeft time until the phase changes (end of event, or next start)
+--   nextStart  seconds until the next event begins
+function EventSchedule.at(stamp, cycleSeconds, activeSeconds, eventCount)
+	stamp = tonumber(stamp) or 0
+	local cycle = math.max(60, math.floor(tonumber(cycleSeconds) or 600))
+	local active = math.clamp(math.floor(tonumber(activeSeconds) or 180), 1, cycle)
+	local count = math.max(1, math.floor(tonumber(eventCount) or 1))
+
+	local cycleKey = math.floor(stamp / cycle)
+	local offset = stamp - cycleKey * cycle
+	local isActive = offset < active
+	local eventIndex = (cycleKey % count) + 1
+
+	local secondsLeft, nextStart
+	if isActive then
+		secondsLeft = active - offset
+		nextStart = cycle - offset
+	else
+		secondsLeft = cycle - offset
+		nextStart = cycle - offset
+	end
+
+	return {
+		cycleKey = cycleKey,
+		eventIndex = eventIndex,
+		active = isActive,
+		secondsLeft = math.floor(secondsLeft + 0.5),
+		nextStart = math.floor(nextStart + 0.5),
+		startedAt = cycleKey * cycle,
+		endsAt = cycleKey * cycle + active,
+	}
+end
+
+return EventSchedule
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="40">
+        <Properties>
+          <string name="Name">Goals</string>
+          <string name="Source"><![CDATA[--!nocheck
+-- Goals: pure daily and weekly goal maths. The day and week keys come from
+-- os.time() in UTC, so every server resets at the same moment. Progress and
+-- claims live in the profile, so a rejoin never loses or doubles a claim.
+local root = script.Parent.Parent
+local Config = require(root.Config.Goals)
+
+local Goals = {}
+
+local SECONDS_PER_DAY = 86400
+
+function Goals.dayKey(stamp)
+	return math.floor((tonumber(stamp) or os.time()) / SECONDS_PER_DAY)
+end
+
+-- 1970-01-01 was a Thursday. Adding three days puts the week boundary on
+-- Monday 00:00 UTC.
+function Goals.weekKey(stamp)
+	return math.floor((Goals.dayKey(stamp) + 3) / 7)
+end
+
+local function fill(list, target)
+	for _, def in ipairs(list) do
+		local entry = target[def.id]
+		if type(entry) ~= "table" then
+			entry = { progress = 0, claimed = false }
+			target[def.id] = entry
+		end
+		entry.progress = math.max(0, math.floor(tonumber(entry.progress) or 0))
+		entry.claimed = entry.claimed == true
+	end
+end
+
+-- Starts a new day or week when the clock says so. Returns what was reset.
+function Goals.ensure(data, stamp, config)
+	config = config or Config
+	if type(data.goals) ~= "table" then
+		data.goals = {}
+	end
+	local goals = data.goals
+	local day = Goals.dayKey(stamp)
+	local week = Goals.weekKey(stamp)
+	local dayReset = goals.day ~= day
+	local weekReset = goals.week ~= week
+	if dayReset then
+		goals.day = day
+		goals.daily = {}
+	end
+	if weekReset then
+		goals.week = week
+		goals.weekly = {}
+	end
+	if type(goals.daily) ~= "table" then
+		goals.daily = {}
+	end
+	if type(goals.weekly) ~= "table" then
+		goals.weekly = {}
+	end
+	fill(config.daily, goals.daily)
+	fill(config.weekly, goals.weekly)
+	return { dayReset = dayReset, weekReset = weekReset, day = day, week = week }
+end
+
+local function applyEvent(goals, list, event)
+	local moved = 0
+	local completed = {}
+	local amount = math.max(1, math.floor(tonumber(event.amount) or 1))
+	for _, def in ipairs(list) do
+		local entry = goals[def.id]
+		if entry and not entry.claimed and def.kind == event.kind and entry.progress < def.target then
+			entry.progress = math.min(def.target, entry.progress + amount)
+			moved = moved + 1
+			if entry.progress >= def.target then
+				table.insert(completed, def)
+			end
+		end
+	end
+	return moved, completed
+end
+
+-- Applies one gameplay event to both lists. Returns how many goals moved and
+-- the goals that just became complete.
+function Goals.track(data, event, stamp, config)
+	config = config or Config
+	if type(event) ~= "table" or type(event.kind) ~= "string" then
+		return 0, {}
+	end
+	Goals.ensure(data, stamp, config)
+	local goals = data.goals
+	local movedDaily, doneDaily = applyEvent(goals.daily, config.daily, event)
+	local movedWeekly, doneWeekly = applyEvent(goals.weekly, config.weekly, event)
+	local completed = {}
+	for _, def in ipairs(doneDaily) do
+		table.insert(completed, def)
+	end
+	for _, def in ipairs(doneWeekly) do
+		table.insert(completed, def)
+	end
+	return movedDaily + movedWeekly, completed
+end
+
+-- Claim once. The reward is paid by the caller only when a def comes back.
+function Goals.claim(data, period, id, stamp, config)
+	config = config or Config
+	if period ~= "daily" and period ~= "weekly" then
+		return nil, "bad_period"
+	end
+	if type(id) ~= "string" or #id > 48 then
+		return nil, "bad_goal"
+	end
+	Goals.ensure(data, stamp, config)
+	local list = config[period]
+	local def = nil
+	for _, candidate in ipairs(list) do
+		if candidate.id == id then
+			def = candidate
+			break
+		end
+	end
+	if not def then
+		return nil, "bad_goal"
+	end
+	local entry = data.goals[period][id]
+	if not entry then
+		return nil, "bad_goal"
+	end
+	if entry.claimed then
+		return nil, "already_claimed"
+	end
+	if entry.progress < def.target then
+		return nil, "not_complete"
+	end
+	entry.claimed = true
+	return def
+end
+
+-- The client view: every goal with its progress, claim state and reward.
+function Goals.snapshot(data, stamp, config)
+	config = config or Config
+	Goals.ensure(data, stamp, config)
+	local out = { day = data.goals.day, week = data.goals.week, daily = {}, weekly = {} }
+	for _, period in ipairs({ "daily", "weekly" }) do
+		for _, def in ipairs(config[period]) do
+			local entry = data.goals[period][def.id] or { progress = 0, claimed = false }
+			table.insert(out[period], {
+				id = def.id,
+				title = def.title,
+				desc = def.desc,
+				kind = def.kind,
+				target = def.target,
+				progress = math.min(def.target, entry.progress or 0),
+				claimed = entry.claimed == true,
+				reward = def.reward,
+			})
+		end
+	end
+	return out
+end
+
+return Goals
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="41">
         <Properties>
           <string name="Name">Leaderboard</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5443,7 +6247,7 @@ return Leaderboard
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="36">
+      <Item class="ModuleScript" referent="42">
         <Properties>
           <string name="Name">Net</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5462,7 +6266,7 @@ return {
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="37">
+      <Item class="ModuleScript" referent="43">
         <Properties>
           <string name="Name">PlotOwnership</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5540,7 +6344,167 @@ return PlotOwnership
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="38">
+      <Item class="ModuleScript" referent="44">
+        <Properties>
+          <string name="Name">Prestige</string>
+          <string name="Source"><![CDATA[--!nocheck
+-- Prestige: pure maths for Expedition Prestige. The server, the preview panel
+-- and the data tests all call this module, so the numbers shown are the
+-- numbers applied. apply() never touches a relic record, the discovery
+-- catalogue, the museum or the lifetime stats.
+local root = script.Parent.Parent
+local Config = require(root.Config.Prestige)
+local Equipment = require(root.Config.Equipment)
+local Outpost = require(root.Config.Outpost)
+
+local Prestige = {}
+
+function Prestige.count(data)
+	local value = data and data.prestige and data.prestige.count
+	return math.clamp(math.floor(tonumber(value) or 0), 0, Config.maxLevel)
+end
+
+-- The permanent bonus a player at this level carries into every run.
+function Prestige.bonusFor(level)
+	level = math.clamp(math.floor(tonumber(level) or 0), 0, Config.maxLevel)
+	local per = Config.perLevel
+	return {
+		level = level,
+		researchMult = level * per.researchMult,
+		sellMult = level * per.sellMult,
+		luck = math.min(level * per.luck, Config.maxLuck),
+		museumSlots = math.floor(level / per.slotsEvery),
+		startingCash = Config.startingCash + level * per.startingCash,
+	}
+end
+
+function Prestige.requirement(data)
+	local stats = (data and data.stats) or {}
+	local relics = math.max(0, math.floor(tonumber(stats.extractions) or 0))
+	local cash = math.max(0, math.floor(tonumber(stats.cashEarned) or 0))
+	local need = Config.require
+	return {
+		met = relics >= need.relics and cash >= need.cashEarned,
+		relics = relics,
+		relicsNeed = need.relics,
+		cashEarned = cash,
+		cashNeed = need.cashEarned,
+	}
+end
+
+local function countRelics(data)
+	local relics, displayed, discovered = 0, 0, 0
+	for _, relic in pairs((data and data.relics) or {}) do
+		relics = relics + 1
+		if relic.displaySlot then
+			displayed = displayed + 1
+		end
+	end
+	for _ in pairs((data and data.discovered) or {}) do
+		discovered = discovered + 1
+	end
+	return relics, displayed, discovered
+end
+
+-- Everything the confirm screen must show before a player commits.
+function Prestige.preview(data)
+	local level = Prestige.count(data)
+	local requirement = Prestige.requirement(data)
+	local relics, displayed, discovered = countRelics(data)
+	local nextLevel = math.min(level + 1, Config.maxLevel)
+	return {
+		available = requirement.met and level < Config.maxLevel,
+		level = level,
+		nextLevel = nextLevel,
+		requirement = requirement,
+		current = Prestige.bonusFor(level),
+		bonus = Prestige.bonusFor(nextLevel),
+		resets = Config.resets,
+		keeps = Config.keeps,
+		relics = relics,
+		displayed = displayed,
+		discovered = discovered,
+		tokens = (data and data.prestige and data.prestige.tokens) or 0,
+	}
+end
+
+local function startingKit()
+	local owned = {}
+	for id, def in pairs(Equipment.defs) do
+		if def.ownedAtStart then
+			owned[id] = true
+		end
+	end
+	return owned
+end
+
+-- Runs the reset. Fails before changing anything when the requirement is not
+-- met, and stops if a displayed relic would disappear.
+function Prestige.apply(data, stamp)
+	if type(data) ~= "table" then
+		return { ok = false, error = "Profile not ready." }
+	end
+	local requirement = Prestige.requirement(data)
+	if not requirement.met then
+		return {
+			ok = false,
+			error = string.format("Prestige needs %d relics recovered and $%d earned.",
+				requirement.relicsNeed, requirement.cashNeed),
+		}
+	end
+	local level = Prestige.count(data)
+	if level >= Config.maxLevel then
+		return { ok = false, error = "Maximum prestige reached." }
+	end
+	local keptRelics, keptDisplayed = countRelics(data)
+	local nextLevel = level + 1
+	local bonus = Prestige.bonusFor(nextLevel)
+
+	-- Progression resets.
+	data.cash = bonus.startingCash
+	data.researchPoints = 0
+	data.research = { completed = {} }
+	data.equipment = { owned = startingKit() }
+	data.outpost = type(data.outpost) == "table" and data.outpost or {}
+	data.outpost.stations = {}
+	for _, id in ipairs(Outpost.order) do
+		data.outpost.stations[id] = 1
+	end
+	data.regions = { meadowlands = true }
+	data.zoneUnlocks = { fields = true }
+	data.region = "meadowlands"
+	data.regionProgress = {}
+	data.shortcuts = {}
+	local completedContracts = (data.contracts and data.contracts.completed) or 0
+	data.contracts = { slots = {}, offers = {}, completed = completedContracts, lastAbandon = 0 }
+	data.prestige = {
+		count = nextLevel,
+		tokens = ((data.prestige and data.prestige.tokens) or 0) + 1,
+		lastAt = math.floor(tonumber(stamp) or 0),
+	}
+
+	-- The collection must not move. If it did, say so instead of reporting a
+	-- clean reset.
+	local _, stillDisplayed = countRelics(data)
+	if stillDisplayed ~= keptDisplayed then
+		return { ok = false, error = "A displayed relic would leave the museum. Prestige stopped." }
+	end
+
+	return {
+		ok = true,
+		level = nextLevel,
+		bonus = bonus,
+		tokens = data.prestige.tokens,
+		relics = keptRelics,
+		displayed = keptDisplayed,
+	}
+end
+
+return Prestige
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="45">
         <Properties>
           <string name="Name">RegionPlanner</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5778,7 +6742,7 @@ return RegionPlanner
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="39">
+      <Item class="ModuleScript" referent="46">
         <Properties>
           <string name="Name">RegionProgress</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5847,7 +6811,7 @@ return RegionProgress
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="40">
+      <Item class="ModuleScript" referent="47">
         <Properties>
           <string name="Name">RelicRoll</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5931,7 +6895,7 @@ return RelicRoll
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="41">
+      <Item class="ModuleScript" referent="48">
         <Properties>
           <string name="Name">Signal</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5979,7 +6943,7 @@ return Signal
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="42">
+      <Item class="ModuleScript" referent="49">
         <Properties>
           <string name="Name">Stats</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5991,6 +6955,7 @@ local Balance = require(root.Config.Balance)
 local Equipment = require(root.Config.Equipment)
 local Research = require(root.Config.Research)
 local Outpost = require(root.Config.Outpost)
+local Prestige = require(root.Shared.Prestige)
 
 local Stats = {}
 
@@ -6051,6 +7016,13 @@ function Stats.compute(data)
 				end
 			end
 		end
+
+		-- Expedition Prestige: the permanent bonus a reset buys.
+		local prestige = Prestige.bonusFor(Prestige.count(data))
+		result.researchMult = (result.researchMult or 1) + prestige.researchMult
+		result.sellMult = (result.sellMult or 1) + prestige.sellMult
+		result.luck = (result.luck or 0) + prestige.luck
+		result.museumSlots = (result.museumSlots or 0) + prestige.museumSlots
 	end
 
 	-- Soft caps keep late-game numbers sane.
@@ -6102,7 +7074,7 @@ return Stats
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="43">
+      <Item class="ModuleScript" referent="50">
         <Properties>
           <string name="Name">Theme</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6185,7 +7157,7 @@ return Theme
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="44">
+      <Item class="ModuleScript" referent="51">
         <Properties>
           <string name="Name">Util</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6333,7 +7305,7 @@ return Util
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="45">
+      <Item class="ModuleScript" referent="52">
         <Properties>
           <string name="Name">Valuation</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6401,7 +7373,7 @@ return Valuation
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="46">
+      <Item class="ModuleScript" referent="53">
         <Properties>
           <string name="Name">Weather</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6452,11 +7424,11 @@ return Weather
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="47">
+    <Item class="Folder" referent="54">
       <Properties>
         <string name="Name">UIAssets</string>
       </Properties>
-      <Item class="ModuleScript" referent="48">
+      <Item class="ModuleScript" referent="55">
         <Properties>
           <string name="Name">UIBuild</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6824,11 +7796,11 @@ return UIBuild
       </Item>
     </Item>
   </Item>
-  <Item class="ServerScriptService" referent="49">
+  <Item class="ServerScriptService" referent="56">
     <Properties>
       <string name="Name">ServerScriptService</string>
     </Properties>
-    <Item class="Script" referent="50">
+    <Item class="Script" referent="57">
       <Properties>
         <string name="Name">Main</string>
         <token name="RunContext">0</token>
@@ -6857,6 +7829,7 @@ local Tutorial = require(Services.TutorialService)
 local Purchase = require(Services.PurchaseService)
 local Prestige = require(Services.PrestigeService)
 local Events = require(Services.EventService)
+local Goals = require(Services.GoalService)
 local Leaderboard = require(Services.LeaderboardService)
 
 local MeadowlandsBuilder = require(World.MeadowlandsBuilder)
@@ -6959,6 +7932,12 @@ local ACTIONS = {
 		PlayerData.PushState(player)
 		return { ok = true }
 	end,
+	ClaimGoal = function(player, payload)
+		return Goals.Handle(player, "ClaimGoal", payload)
+	end,
+	Prestige = function(player, payload)
+		return Prestige.Handle(player, "Prestige", payload)
+	end,
 }
 
 local function fail(code, message)
@@ -7023,9 +8002,11 @@ PlotService.Start()
 
 -- Services. PlayerData last: it starts sessions and fires Ready.
 PlayerData.SetLeaderboardProvider(Leaderboard.Build)
+PlayerData.SetEventProvider(Events.Snapshot)
 Tutorial.Start()
 Extraction.Start()
 Contracts.Start()
+Goals.Start()
 OutpostBuilder.Start()
 Scanner.Start()
 Purchase.Start()
@@ -7042,15 +8023,15 @@ task.spawn(function()
 	end
 end)
 
-print("[RelicRush] server ready: six regions built, 16 services online, 12 plot slots.")
+print("[RelicRush] server ready: six regions built, 18 services online, 12 plot slots.")
 ]]></string>
       </Properties>
     </Item>
-    <Item class="Folder" referent="51">
+    <Item class="Folder" referent="58">
       <Properties>
         <string name="Name">Services</string>
       </Properties>
-      <Item class="ModuleScript" referent="52">
+      <Item class="ModuleScript" referent="59">
         <Properties>
           <string name="Name">ContractService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7063,6 +8044,7 @@ local Balance = require(ReplicatedStorage.Config.Balance)
 local ContractBoard = require(ReplicatedStorage.Shared.ContractBoard)
 local ContractProgress = require(ReplicatedStorage.Shared.ContractProgress)
 local PlayerData = require(script.Parent.PlayerDataService)
+local GoalService = require(script.Parent.GoalService)
 
 local ContractService = {}
 
@@ -7203,6 +8185,7 @@ function ContractService.claim(player, payload)
 	refreshOffers(data)
 	PlayerData.GrantCash(player, cash)
 	PlayerData.GrantResearch(player, template.reward.research)
+	GoalService.track(player, { kind = "contract", amount = 1 })
 	PlayerData.Toast(player, string.format("%s complete: +$%d, +%d research.", template.title, cash, template.reward.research), "success")
 	PlayerData.Touch(player)
 	return { ok = true, data = { cash = cash, research = template.reward.research } }
@@ -7247,7 +8230,7 @@ return ContractService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="53">
+      <Item class="ModuleScript" referent="60">
         <Properties>
           <string name="Name">EconomyService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7261,6 +8244,8 @@ local Valuation = require(ReplicatedStorage.Shared.Valuation)
 local PlayerData = require(script.Parent.PlayerDataService)
 local RelicService = require(script.Parent.RelicService)
 local ContractService = require(script.Parent.ContractService)
+local EventService = require(script.Parent.EventService)
+local GoalService = require(script.Parent.GoalService)
 local TutorialService = require(script.Parent.TutorialService)
 
 local EconomyService = {}
@@ -7330,6 +8315,7 @@ local function decide(player, payload)
 		data.stats.sold = data.stats.sold + 1
 		PlayerData.GrantCash(player, breakdown.total)
 		ContractService.track(player, { kind = "sell", amount = 1 })
+		GoalService.track(player, { kind = "sell", amount = 1 })
 		TutorialService.advance(player, "decide")
 		PlayerData.PushState(player)
 		return { ok = true, data = { choice = "sell", cash = breakdown.total, breakdown = breakdown } }
@@ -7339,12 +8325,15 @@ local function decide(player, payload)
 			return { ok = false, error = "This relic is locked. Unlock it first." }
 		end
 		local points = Valuation.researchPoints(record, def, stats.researchMult)
+		-- The Research Convoy event doubles research for its window.
+		points = math.floor(points * EventService.ResearchMultiplier() + 0.5)
 		if not RelicService.removeFromInventory(data, record.uid) then
 			return { ok = false, error = "Relic is not in your backpack." }
 		end
 		data.relics[record.uid] = nil
 		data.stats.researched = data.stats.researched + 1
 		PlayerData.GrantResearch(player, points)
+		GoalService.track(player, { kind = "research", amount = 1 })
 		TutorialService.advance(player, "decide")
 		PlayerData.PushState(player)
 		return { ok = true, data = { choice = "research", research = points } }
@@ -7364,6 +8353,7 @@ local function decide(player, payload)
 			return { ok = false, error = "Relic is not in your backpack." }
 		end
 		data.stats.displayed = data.stats.displayed + 1
+		GoalService.track(player, { kind = "display", amount = 1 })
 		TutorialService.advance(player, "decide")
 		PlayerData.PushState(player)
 		return { ok = true, data = { choice = "display", slot = slot } }
@@ -7450,7 +8440,7 @@ return EconomyService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="54">
+      <Item class="ModuleScript" referent="61">
         <Properties>
           <string name="Name">EquipmentService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7528,38 +8518,176 @@ return EquipmentService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="55">
+      <Item class="ModuleScript" referent="62">
         <Properties>
           <string name="Name">EventService</string>
           <string name="Source"><![CDATA[--!nocheck
--- EventService is a planned milestone 5 system.
--- NOT WIRED: no event is scheduled, GetActive() returns nil and the HUD event
--- chip stays hidden. Nothing in the game claims that events are running.
+-- EventService: one scheduled server event at a time. The clock is shared, the
+-- effects are applied by ExtractionService and EconomyService, and the reward
+-- is paid once per player when the event ends. An empty server ends the event
+-- cleanly: no payout and no stale run.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage.Config.Events)
+local EventSchedule = require(ReplicatedStorage.Shared.EventSchedule)
+local EventReward = require(ReplicatedStorage.Shared.EventReward)
+local PlayerData = require(script.Parent.PlayerDataService)
+
 local EventService = {}
 
-EventService.planned = {
-	{ id = "meteor_shower", name = "Meteor Shower", desc = "Temporary anomaly sites across the region." },
-	{ id = "sandstorm", name = "Sandstorm Survey", desc = "Special desert signals, shorter scanner range." },
-	{ id = "convoy", name = "Research Convoy", desc = "Co-op shared shipment goal." },
-	{ id = "ancient_opening", name = "Ancient Site Opening", desc = "Limited-time group dig area." },
-	{ id = "double_research", name = "Double Research Weekend", desc = "Research points doubled for a window." },
-}
+EventService.available = true
 
-EventService.available = false
+-- participants[cycleKey][userId] = true, cleared when the event is paid out.
+local participants = {}
+local announcedCycle = nil
+local wasActive = false
 
-function EventService.GetActive()
-	return nil
+local function scheduleAt(stamp)
+	return EventSchedule.at(stamp or os.time(), Config.cycleSeconds, Config.activeSeconds, #Config.list)
+end
+
+local function defFor(schedule)
+	return Config.list[schedule.eventIndex]
+end
+
+function EventService.current(stamp)
+	local schedule = scheduleAt(stamp)
+	return defFor(schedule), schedule
+end
+
+-- The running event definition, or nil outside the event window.
+function EventService.Active(stamp)
+	local def, schedule = EventService.current(stamp)
+	if not schedule.active then
+		return nil, schedule
+	end
+	return def, schedule
+end
+
+local function participantCount(cycleKey)
+	local set = participants[cycleKey]
+	if not set then
+		return 0
+	end
+	local total = 0
+	for _ in pairs(set) do
+		total = total + 1
+	end
+	return total
+end
+
+-- Sent inside every state snapshot: id, countdown, effect and reward.
+function EventService.Snapshot(stamp)
+	local schedule = scheduleAt(stamp)
+	local def = defFor(schedule)
+	if not def then
+		return nil
+	end
+	return {
+		id = def.id,
+		name = def.name,
+		short = def.short,
+		desc = def.desc,
+		effect = def.effect,
+		active = schedule.active,
+		secondsLeft = schedule.secondsLeft,
+		nextStart = schedule.nextStart,
+		luckBonus = def.luckBonus or 0,
+		qualityBonus = def.qualityBonus or 0,
+		researchMult = def.researchMult or 1,
+		reward = { cash = def.reward.cash, research = def.reward.research },
+		participants = schedule.active and participantCount(schedule.cycleKey) or 0,
+		cycleKey = schedule.cycleKey,
+	}
+end
+
+function EventService.LuckBonus(stamp)
+	local def = EventService.Active(stamp)
+	return (def and def.luckBonus) or 0
+end
+
+function EventService.QualityBonus(stamp)
+	local def = EventService.Active(stamp)
+	return (def and def.qualityBonus) or 0
+end
+
+function EventService.ResearchMultiplier(stamp)
+	local def = EventService.Active(stamp)
+	return (def and def.researchMult) or 1
+end
+
+-- A player who digs during the event shares in the reward.
+function EventService.Mark(player, stamp)
+	local def, schedule = EventService.Active(stamp)
+	if not def or not player then
+		return false
+	end
+	participants[schedule.cycleKey] = participants[schedule.cycleKey] or {}
+	participants[schedule.cycleKey][player.UserId] = true
+	return true
+end
+
+local function announce(text)
+	for _, player in ipairs(Players:GetPlayers()) do
+		PlayerData.Toast(player, text, "info")
+	end
+end
+
+local function payOut(cycleKey, def)
+	local set = participants[cycleKey]
+	participants[cycleKey] = nil
+	if not set or not def then
+		return 0
+	end
+	local paid = 0
+	for _, player in ipairs(Players:GetPlayers()) do
+		if set[player.UserId] then
+			local data = PlayerData.Get(player)
+			local claim = data and EventReward.claim(data, cycleKey, def)
+			if claim then
+				PlayerData.GrantCash(player, claim.cash)
+				PlayerData.GrantResearch(player, claim.research)
+				PlayerData.Toast(player, string.format("%s over: +$%d, +%d research.", def.name, claim.cash, claim.research), "success")
+				PlayerData.Touch(player)
+				paid = paid + 1
+			end
+		end
+	end
+	return paid
 end
 
 function EventService.Start()
-	-- Intentionally empty until milestone 5.
+	task.spawn(function()
+		while true do
+			task.wait(Config.tickSeconds)
+			local schedule = scheduleAt(os.time())
+			local def = defFor(schedule)
+			if #Players:GetPlayers() == 0 then
+				-- No players: drop the run without paying anything.
+				participants = {}
+				announcedCycle = nil
+				wasActive = false
+			elseif schedule.active then
+				if announcedCycle ~= schedule.cycleKey and def then
+					announcedCycle = schedule.cycleKey
+					announce(string.format("SERVER EVENT: %s. %s Reward at the end: $%d and %d research.",
+						def.name, def.effect, def.reward.cash, def.reward.research))
+				end
+			elseif wasActive and announcedCycle == schedule.cycleKey then
+				payOut(schedule.cycleKey, def)
+				announcedCycle = nil
+			end
+			wasActive = schedule.active
+		end
+	end)
 end
 
 return EventService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="56">
+      <Item class="ModuleScript" referent="63">
         <Properties>
           <string name="Name">ExtractionService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7582,6 +8710,8 @@ local WorldState = require(script.Parent.Parent.World.WorldState)
 local PlayerData = require(script.Parent.PlayerDataService)
 local RelicService = require(script.Parent.RelicService)
 local ContractService = require(script.Parent.ContractService)
+local EventService = require(script.Parent.EventService)
+local GoalService = require(script.Parent.GoalService)
 local TutorialService = require(script.Parent.TutorialService)
 
 local ExtractionService = {}
@@ -7678,7 +8808,7 @@ local function start(player, payload)
 		),
 		duration = Balance.Extraction.roundSeconds * (simplified and 1.35 or 1),
 		stability = 100,
-		bonus = stats.qualityBonus or 0,
+		bonus = (stats.qualityBonus or 0) + EventService.QualityBonus(),
 		hits = 0,
 		careful = false,
 		carefulUsed = false,
@@ -7812,11 +8942,12 @@ local function finish(player)
 		return { ok = false, error = "Backpack full. Sell, research or display a relic first." }
 	end
 
-	-- Server-side luck is applied to the rarity roll. A sandstorm adds a little.
+	-- Server-side luck is applied to the rarity roll. A sandstorm adds a little,
+	-- and a running server event adds its own bonus.
 	local weather = Weather.forRegion(data.region, os.time())
 	local dataForRoll = {
 		region = data.region,
-		derivedLuck = stats.luck + (weather and weather.luckBonus or 0),
+		derivedLuck = stats.luck + (weather and weather.luckBonus or 0) + EventService.LuckBonus(),
 	}
 	local stabilityBonus = (session.stability - 70) * 0.35
 	local record, def, siteDef = RelicService.generate(dataForRoll, site, session.bonus, stabilityBonus)
@@ -7872,6 +9003,9 @@ local function finish(player)
 		amount = 1,
 	})
 	TutorialService.advance(player, "extract")
+	-- Event credit and daily/weekly goal progress, both server-side.
+	EventService.Mark(player)
+	GoalService.track(player, { kind = "relic", amount = 1, region = record.region })
 	clear(player)
 	PlayerData.PushState(player)
 
@@ -7927,7 +9061,99 @@ return ExtractionService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="57">
+      <Item class="ModuleScript" referent="64">
+        <Properties>
+          <string name="Name">GoalService</string>
+          <string name="Source"><![CDATA[--!nocheck
+-- GoalService: daily and weekly goals. Progress is tracked by the server from
+-- gameplay events, the reward is paid once, and the period resets at midnight
+-- and Monday 00:00 UTC (see Shared/Goals).
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage.Config.Goals)
+local Goals = require(ReplicatedStorage.Shared.Goals)
+local PlayerData = require(script.Parent.PlayerDataService)
+
+local GoalService = {}
+
+local REASONS = {
+	already_claimed = "That goal was already claimed.",
+	not_complete = "That goal is not complete yet.",
+	bad_goal = "Unknown goal.",
+	bad_period = "Unknown goal period.",
+}
+
+function GoalService.claim(player, payload)
+	local data = PlayerData.Get(player)
+	if not data then
+		return { ok = false, error = "Profile not ready." }
+	end
+	local def, reason = Goals.claim(data, payload.period, payload.id, os.time(), Config)
+	if not def then
+		return { ok = false, error = REASONS[reason] or "That goal cannot be claimed." }
+	end
+	PlayerData.GrantCash(player, def.reward.cash)
+	PlayerData.GrantResearch(player, def.reward.research)
+	PlayerData.Toast(player, string.format("%s complete: +$%d, +%d research.", def.title, def.reward.cash, def.reward.research), "success")
+	PlayerData.Touch(player)
+	return { ok = true, data = { id = def.id, cash = def.reward.cash, research = def.reward.research } }
+end
+
+-- Called by the services that generate gameplay events.
+function GoalService.track(player, event)
+	local data = PlayerData.Get(player)
+	if not data then
+		return
+	end
+	local moved, completed = Goals.track(data, event, os.time(), Config)
+	for _, def in ipairs(completed) do
+		PlayerData.Toast(player, "Goal ready to claim: " .. def.title, "success")
+	end
+	if moved > 0 then
+		PlayerData.MarkDirty(player)
+	end
+end
+
+function GoalService.Handle(player, action, payload)
+	if action == "ClaimGoal" then
+		return GoalService.claim(player, payload)
+	end
+	return { ok = false, error = "Unknown goal action." }
+end
+
+function GoalService.Start()
+	PlayerData.Ready:Connect(function(player)
+		local data = PlayerData.Get(player)
+		if data then
+			Goals.ensure(data, os.time(), Config)
+			PlayerData.MarkDirty(player)
+		end
+	end)
+
+	-- Push a fresh snapshot when a new day or week starts while players wait.
+	task.spawn(function()
+		while true do
+			task.wait(30)
+			local stamp = os.time()
+			for _, player in ipairs(game:GetService("Players"):GetPlayers()) do
+				local data = PlayerData.Get(player)
+				if data then
+					local reset = Goals.ensure(data, stamp, Config)
+					if reset.dayReset or reset.weekReset then
+						PlayerData.MarkDirty(player)
+						PlayerData.PushState(player)
+					end
+				end
+			end
+		end
+	end)
+end
+
+return GoalService
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="65">
         <Properties>
           <string name="Name">GravityService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8008,7 +9234,7 @@ return GravityService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="58">
+      <Item class="ModuleScript" referent="66">
         <Properties>
           <string name="Name">LeaderboardService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8041,7 +9267,7 @@ return LeaderboardService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="59">
+      <Item class="ModuleScript" referent="67">
         <Properties>
           <string name="Name">OutpostService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8095,7 +9321,7 @@ return OutpostService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="60">
+      <Item class="ModuleScript" referent="68">
         <Properties>
           <string name="Name">PlayerDataService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8113,6 +9339,7 @@ local Stats = require(ReplicatedStorage.Shared.Stats)
 local Weather = require(ReplicatedStorage.Shared.Weather)
 local Coolant = require(ReplicatedStorage.Shared.Coolant)
 local RegionProgress = require(ReplicatedStorage.Shared.RegionProgress)
+local GoalMath = require(ReplicatedStorage.Shared.Goals)
 local Signal = require(ReplicatedStorage.Shared.Signal)
 local Net = require(ReplicatedStorage.Shared.Net)
 local WorldState = require(script.Parent.Parent.World.WorldState)
@@ -8130,11 +9357,18 @@ local JOB_ID = (game.JobId ~= "" and game.JobId) or ("studio_" .. tostring(os.ti
 local sessions = {}
 local shuttingDown = false
 local leaderboardProvider = nil
+local eventProvider = nil
 local store = DataStoreService:GetDataStore(STORE_NAME)
 
 -- Main registers the server-scoped ranking builder before any session starts.
 function PlayerData.SetLeaderboardProvider(provider)
 	leaderboardProvider = provider
+end
+
+-- Main registers the event snapshot builder, so this service never has to
+-- require EventService back.
+function PlayerData.SetEventProvider(provider)
+	eventProvider = provider
 end
 
 local function now()
@@ -8180,7 +9414,9 @@ local function newProfile()
 		},
 		tutorial = { step = 1, done = false, skipped = false, rewarded = false },
 		settings = { simplifiedExtraction = false, reducedMotion = false, highContrast = false, uiScale = 1 },
-		prestige = { count = 0, tokens = 0 },
+		prestige = { count = 0, tokens = 0, lastAt = 0 },
+		goals = { day = 0, week = 0, daily = {}, weekly = {} },
+		events = { paid = {}, lastPaidCycle = 0, lastEvent = nil },
 		battery = Balance.BaseStats.batteryMax,
 		batteryAt = stamp,
 		coolant = Balance.Coolant.max,
@@ -8203,6 +9439,12 @@ local function migrate(data)
 		data.prestige = data.prestige or template.prestige
 		data.battery = data.battery or template.battery
 		data.version = 2
+	end
+	if data.version < 4 then
+		data.goals = data.goals or template.goals
+		data.events = data.events or template.events
+		data.prestige = data.prestige or template.prestige
+		data.version = 4
 	end
 	for key, value in pairs(template) do
 		if data[key] == nil then
@@ -8248,6 +9490,26 @@ local function migrate(data)
 	if type(data.contracts.offers) ~= "table" then
 		data.contracts.offers = {}
 	end
+	if type(data.goals) ~= "table" then
+		data.goals = template.goals
+	end
+	if type(data.goals.daily) ~= "table" then
+		data.goals.daily = {}
+	end
+	if type(data.goals.weekly) ~= "table" then
+		data.goals.weekly = {}
+	end
+	if type(data.events) ~= "table" then
+		data.events = template.events
+	end
+	if type(data.events.paid) ~= "table" then
+		data.events.paid = {}
+	end
+	if type(data.prestige) ~= "table" then
+		data.prestige = template.prestige
+	end
+	data.prestige.count = math.max(0, math.floor(tonumber(data.prestige.count) or 0))
+	data.prestige.tokens = math.max(0, math.floor(tonumber(data.prestige.tokens) or 0))
 	if type(data.tutorial) ~= "table" then
 		data.tutorial = template.tutorial
 	end
@@ -8436,6 +9698,10 @@ function PlayerData.BuildState(player)
 		playSeconds = playSeconds + math.max(0, math.floor(os.clock() - session.joinClock))
 	end
 
+	-- Daily and weekly goals roll over on the same UTC clock for everyone.
+	local goals = GoalMath.snapshot(data, now())
+	local event = eventProvider and eventProvider() or nil
+
 	-- Presence: who is in this server and which plot is theirs. The client
 	-- only ever reads this; plot claims stay on the server.
 	local roster = {}
@@ -8513,6 +9779,8 @@ function PlayerData.BuildState(player)
 			shortcutNeeds = (Regions.get(data.region) and Regions.get(data.region).shortcut and Regions.get(data.region).shortcut.discoveriesNeeded) or nil,
 		},
 		sites = WorldState.ClientSites(data, stats),
+		goals = goals,
+		event = event,
 		players = roster,
 		server = { count = #roster, max = Balance.Players.max },
 		leaderboard = leaderboardProvider and leaderboardProvider(entries) or { deepest = {}, most = {}, rarest = {} },
@@ -8744,7 +10012,7 @@ return PlayerData
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="61">
+      <Item class="ModuleScript" referent="69">
         <Properties>
           <string name="Name">PlotService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8805,35 +10073,71 @@ return PlotService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="62">
+      <Item class="ModuleScript" referent="70">
         <Properties>
           <string name="Name">PrestigeService</string>
           <string name="Source"><![CDATA[--!nocheck
--- PrestigeService is a planned milestone 5 system.
--- NOT WIRED: no remote action is registered, no UI calls it and it grants
--- nothing. It exists so the reset logic has one obvious place to live later.
+-- PrestigeService: Expedition Prestige. The server builds the preview and runs
+-- the reset. The reset never touches relic records, the museum, the discovery
+-- catalogue or the lifetime stats (see Shared/Prestige).
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Prestige = require(ReplicatedStorage.Shared.Prestige)
+local PlayerData = require(script.Parent.PlayerDataService)
+
 local PrestigeService = {}
 
-PrestigeService.available = false
+PrestigeService.available = true
 
-function PrestigeService.preview()
-	return {
-		available = false,
-		reason = "Expedition Prestige comes with the long-term progression milestone (M5).",
-		resets = {},
-		keeps = {},
-	}
+function PrestigeService.preview(player)
+	local data = PlayerData.Get(player)
+	if not data then
+		return { ok = false, error = "Profile not ready." }
+	end
+	return { ok = true, data = Prestige.preview(data) }
 end
 
-function PrestigeService.apply()
-	return { ok = false, error = "Expedition Prestige is not available yet." }
+function PrestigeService.apply(player, stamp)
+	local data = PlayerData.Get(player)
+	if not data then
+		return { ok = false, error = "Profile not ready." }
+	end
+	local result = Prestige.apply(data, stamp or os.time())
+	if not result.ok then
+		return result
+	end
+	PlayerData.MarkDirty(player)
+	PlayerData.PushState(player)
+	PlayerData.Toast(player, string.format(
+		"Expedition Prestige %d. Research +%d%%, sales +%d%%, starting cash $%d.",
+		result.level,
+		math.floor(result.bonus.researchMult * 100 + 0.5),
+		math.floor(result.bonus.sellMult * 100 + 0.5),
+		result.bonus.startingCash
+	), "success")
+	return { ok = true, data = result }
 end
 
+function PrestigeService.Handle(player, action, payload)
+	if action ~= "Prestige" then
+		return { ok = false, error = "Unknown prestige action." }
+	end
+	local command = payload and payload.command
+	if command == "preview" then
+		return PrestigeService.preview(player)
+	elseif command == "confirm" then
+		return PrestigeService.apply(player, os.time())
+	end
+	return { ok = false, error = "Unknown prestige action." }
+end
+
+-- The preview is built from the live profile, so there is no Start(): the
+-- service has no timers and no state of its own.
 return PrestigeService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="63">
+      <Item class="ModuleScript" referent="71">
         <Properties>
           <string name="Name">PurchaseService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8868,7 +10172,7 @@ return PurchaseService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="64">
+      <Item class="ModuleScript" referent="72">
         <Properties>
           <string name="Name">RegionService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -9044,7 +10348,7 @@ return RegionService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="65">
+      <Item class="ModuleScript" referent="73">
         <Properties>
           <string name="Name">RelicService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -9136,7 +10440,7 @@ return RelicService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="66">
+      <Item class="ModuleScript" referent="74">
         <Properties>
           <string name="Name">ResearchService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -9194,7 +10498,7 @@ return ResearchService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="67">
+      <Item class="ModuleScript" referent="75">
         <Properties>
           <string name="Name">ScannerService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -9213,6 +10517,7 @@ local Coolant = require(ReplicatedStorage.Shared.Coolant)
 local WorldState = require(script.Parent.Parent.World.WorldState)
 local PlayerData = require(script.Parent.PlayerDataService)
 local ContractService = require(script.Parent.ContractService)
+local GoalService = require(script.Parent.GoalService)
 local TutorialService = require(script.Parent.TutorialService)
 
 local ScannerService = {}
@@ -9367,6 +10672,7 @@ local function scan(player)
 	end
 
 	ContractService.track(player, { kind = "survey", amount = 1, region = data.region })
+	GoalService.track(player, { kind = "scan", amount = 1 })
 	TutorialService.advance(player, "scan")
 
 	local preview = nil
@@ -9421,7 +10727,7 @@ return ScannerService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="68">
+      <Item class="ModuleScript" referent="76">
         <Properties>
           <string name="Name">SecurityService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -9578,7 +10884,7 @@ return Security
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="69">
+      <Item class="ModuleScript" referent="77">
         <Properties>
           <string name="Name">TutorialService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -9679,11 +10985,11 @@ return TutorialService
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="70">
+    <Item class="Folder" referent="78">
       <Properties>
         <string name="Name">World</string>
       </Properties>
-      <Item class="ModuleScript" referent="71">
+      <Item class="ModuleScript" referent="79">
         <Properties>
           <string name="Name">BuildKit</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -9825,7 +11131,7 @@ return BuildKit
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="72">
+      <Item class="ModuleScript" referent="80">
         <Properties>
           <string name="Name">MeadowlandsBuilder</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -9887,7 +11193,7 @@ return MeadowlandsBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="73">
+      <Item class="ModuleScript" referent="81">
         <Properties>
           <string name="Name">OutpostBuilder</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -10096,7 +11402,7 @@ return OutpostBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="74">
+      <Item class="ModuleScript" referent="82">
         <Properties>
           <string name="Name">OutpostLayout</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -10163,7 +11469,7 @@ return OutpostLayout
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="75">
+      <Item class="ModuleScript" referent="83">
         <Properties>
           <string name="Name">OutpostSite</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -10441,7 +11747,7 @@ return OutpostSite
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="76">
+      <Item class="ModuleScript" referent="84">
         <Properties>
           <string name="Name">RegionBuilder</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -10911,7 +12217,7 @@ return RegionBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="77">
+      <Item class="ModuleScript" referent="85">
         <Properties>
           <string name="Name">SiteBuilder</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -11058,7 +12364,7 @@ return SiteBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="78">
+      <Item class="ModuleScript" referent="86">
         <Properties>
           <string name="Name">StationKit</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -11434,7 +12740,7 @@ return StationKit
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="79">
+      <Item class="ModuleScript" referent="87">
         <Properties>
           <string name="Name">TerrainBuilder</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -11709,7 +13015,7 @@ return TerrainBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="80">
+      <Item class="ModuleScript" referent="88">
         <Properties>
           <string name="Name">TravelHub</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -11835,7 +13141,7 @@ return TravelHub
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="81">
+      <Item class="ModuleScript" referent="89">
         <Properties>
           <string name="Name">WorldPalette</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -11903,7 +13209,7 @@ return WorldPalette
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="82">
+      <Item class="ModuleScript" referent="90">
         <Properties>
           <string name="Name">WorldState</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -12119,11 +13425,11 @@ return WorldState
       </Item>
     </Item>
   </Item>
-  <Item class="StarterGui" referent="83">
+  <Item class="StarterGui" referent="91">
     <Properties>
       <string name="Name">StarterGui</string>
     </Properties>
-    <Item class="ScreenGui" referent="84">
+    <Item class="ScreenGui" referent="92">
       <Properties>
         <string name="Name">CatalogueUI</string>
         <int name="DisplayOrder">10</int>
@@ -12132,7 +13438,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="85">
+    <Item class="ScreenGui" referent="93">
       <Properties>
         <string name="Name">ContractUI</string>
         <int name="DisplayOrder">10</int>
@@ -12141,7 +13447,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="86">
+    <Item class="ScreenGui" referent="94">
       <Properties>
         <string name="Name">EquipmentUI</string>
         <int name="DisplayOrder">10</int>
@@ -12150,7 +13456,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="87">
+    <Item class="ScreenGui" referent="95">
       <Properties>
         <string name="Name">ExtractionUI</string>
         <int name="DisplayOrder">20</int>
@@ -12159,7 +13465,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="88">
+    <Item class="ScreenGui" referent="96">
       <Properties>
         <string name="Name">MainHUD</string>
         <int name="DisplayOrder">5</int>
@@ -12168,7 +13474,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="89">
+    <Item class="ScreenGui" referent="97">
       <Properties>
         <string name="Name">MapUI</string>
         <int name="DisplayOrder">10</int>
@@ -12177,7 +13483,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="90">
+    <Item class="ScreenGui" referent="98">
       <Properties>
         <string name="Name">OutpostUI</string>
         <int name="DisplayOrder">10</int>
@@ -12186,7 +13492,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="91">
+    <Item class="ScreenGui" referent="99">
       <Properties>
         <string name="Name">ProfileUI</string>
         <int name="DisplayOrder">10</int>
@@ -12195,7 +13501,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="92">
+    <Item class="ScreenGui" referent="100">
       <Properties>
         <string name="Name">ResearchUI</string>
         <int name="DisplayOrder">10</int>
@@ -12204,7 +13510,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="93">
+    <Item class="ScreenGui" referent="101">
       <Properties>
         <string name="Name">ScannerUI</string>
         <int name="DisplayOrder">6</int>
@@ -12213,7 +13519,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="94">
+    <Item class="ScreenGui" referent="102">
       <Properties>
         <string name="Name">SettingsUI</string>
         <int name="DisplayOrder">10</int>
@@ -12223,18 +13529,18 @@ return WorldState
       </Properties>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="95">
+  <Item class="StarterPlayer" referent="103">
     <Properties>
       <string name="Name">StarterPlayer</string>
       <float name="CameraMaxZoomDistance">60</float>
       <float name="CameraMinZoomDistance">6</float>
       <bool name="EnableMouseLockOption">false</bool>
     </Properties>
-    <Item class="StarterPlayerScripts" referent="96">
+    <Item class="StarterPlayerScripts" referent="104">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="LocalScript" referent="97">
+      <Item class="LocalScript" referent="105">
         <Properties>
           <string name="Name">ClientMain</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -12257,7 +13563,7 @@ App.start()
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="98">
+  <Item class="Workspace" referent="106">
     <Properties>
       <string name="Name">Workspace</string>
       <float name="Gravity">196.2</float>
@@ -12266,36 +13572,36 @@ App.start()
       <int name="StreamingMinRadius">512</int>
       <int name="StreamingTargetRadius">1024</int>
     </Properties>
-    <Item class="Folder" referent="99">
+    <Item class="Folder" referent="107">
       <Properties>
         <string name="Name">DiscoverySites</string>
       </Properties>
     </Item>
-    <Item class="Folder" referent="100">
+    <Item class="Folder" referent="108">
       <Properties>
         <string name="Name">EventLocations</string>
       </Properties>
     </Item>
-    <Item class="Folder" referent="101">
+    <Item class="Folder" referent="109">
       <Properties>
         <string name="Name">NPCs</string>
       </Properties>
     </Item>
-    <Item class="Folder" referent="102">
+    <Item class="Folder" referent="110">
       <Properties>
         <string name="Name">OutpostTemplates</string>
       </Properties>
     </Item>
-    <Item class="Folder" referent="103">
+    <Item class="Folder" referent="111">
       <Properties>
         <string name="Name">Regions</string>
       </Properties>
     </Item>
-    <Item class="Terrain" referent="104">
+    <Item class="Terrain" referent="112">
       <Properties>
         <string name="Name">Terrain</string>
       </Properties>
-      <Item class="Clouds" referent="105">
+      <Item class="Clouds" referent="113">
         <Properties>
           <string name="Name">Clouds</string>
           <Color3 name="Color">

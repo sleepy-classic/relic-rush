@@ -4,19 +4,19 @@ Original Roblox exploration + extraction tycoon. You start with a field scanner 
 excavator in the Meadowlands, follow signals, dig relics out by hand, and decide what each find
 becomes: cash, research, or a place in your outpost museum.
 
-This repository contains **Milestones 1, 2 and 3**, built as one playable project.
+This repository contains **Milestones 1 to 5**, built as one playable project.
 
 | Milestone | Scope | Status |
 | --- | --- | --- |
 | M1 | Meadowlands, tutorial, scanner, sites, extraction, relic generation, sell/research/display, cash, first upgrades | **Built** |
 | M2 | 96-relic catalogue, research tree, field contracts, outpost upgrades, more site types | **Built** |
 | M3 | Five more regions, region unlocks, transport, region contracts and progress | **Built** |
-| M4 | Co-op, visits, leaderboards | `LeaderboardService` is an unwired stub |
-| M5 | Prestige, events, daily goals, monetization | `PrestigeService`, `EventService`, `PurchaseService` are unwired stubs |
+| M4 | Co-op, visits, leaderboards | **Built** |
+| M5 | Prestige, server events, daily and weekly goals | **Built**; `PurchaseService` (optional monetization) is still an unwired stub |
 | M6 | Audio, final art, launch config | Not started; there is no audio in this build |
 
-No stub is connected to a remote action or a button. Nothing in the game claims that M4-M6 features
-are running.
+No stub is connected to a remote action or a button. Nothing in the game claims that the remaining
+M5 monetization or M6 features are running.
 
 ## Build
 

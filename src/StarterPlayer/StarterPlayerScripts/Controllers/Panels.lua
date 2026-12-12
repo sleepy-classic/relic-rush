@@ -20,12 +20,15 @@ local Regions = require(ReplicatedStorage.Config.Regions)
 local Outpost = require(ReplicatedStorage.Config.Outpost)
 local Balance = require(ReplicatedStorage.Config.Balance)
 local Tutorial = require(ReplicatedStorage.Config.Tutorial)
+local PrestigeMath = require(ReplicatedStorage.Shared.Prestige)
 
 local Panels = {}
 
 local appRef = nil
 local panels = {}
 local catalogueFilter = { family = "all", rarity = "all", owned = "all" }
+-- The last prestige preview the server sent. Cleared on confirm or cancel.
+local prestigePreview = nil
 
 local function clearBody(body)
 	UIBuild.clearBody(body)
@@ -896,12 +899,157 @@ local function renderOutpost(state)
 end
 
 -- CONTRACTS -----------------------------------------------------------------
+local function renderGoalSection(body, title, subtitle, list, period)
+	section(body, title, subtitle)
+	if #list == 0 then
+		UIBuild.text({
+			Parent = body,
+			Text = "No goals in this period yet.",
+			TextSize = 10,
+			TextColor3 = Theme.Color.TextDim,
+			Size = UDim2.new(1, 0, 0, 18),
+		})
+		return
+	end
+	for _, goal in ipairs(list) do
+		local row = card(body, 80)
+		local complete = goal.progress >= goal.target
+		UIBuild.text({
+			Parent = row,
+			Text = string.upper(goal.title),
+			Font = Theme.Font.Display,
+			TextSize = 13,
+			TextColor3 = goal.claimed and Theme.Color.TextDim or Theme.Color.Text,
+			Position = UDim2.fromOffset(12, 8),
+			Size = UDim2.new(1, -160, 0, 18),
+			TextTruncate = Enum.TextTruncate.AtEnd,
+		})
+		UIBuild.text({
+			Parent = row,
+			Text = goal.desc,
+			TextSize = 10,
+			TextColor3 = Theme.Color.TextMuted,
+			Position = UDim2.fromOffset(12, 26),
+			Size = UDim2.new(1, -160, 0, 14),
+			TextTruncate = Enum.TextTruncate.AtEnd,
+		})
+		local bar = UIBuild.bar(row, { color = complete and Theme.Color.Success or Theme.Color.Teal })
+		bar.track.Position = UDim2.fromOffset(12, 46)
+		bar.track.Size = UDim2.new(0.5, -12, 0, 8)
+		bar.set(math.clamp(goal.progress / goal.target, 0, 1))
+		UIBuild.text({
+			Parent = row,
+			Text = string.format("%d / %d · $%s + %d RP", goal.progress, goal.target,
+				Util.formatNumber(goal.reward.cash), goal.reward.research),
+			TextSize = 9,
+			TextColor3 = Theme.Color.TextMuted,
+			Position = UDim2.fromOffset(12, 58),
+			Size = UDim2.new(1, -160, 0, 14),
+		})
+		if goal.claimed then
+			UIBuild.chip(row, "Claimed", Theme.Color.PanelAlt, {
+				size = UDim2.fromOffset(104, 28),
+				position = UDim2.new(1, -116, 0, 24),
+				textColor = Theme.Color.TextDim,
+			})
+		elseif complete then
+			local claim = UIBuild.button(row, "Claim", {
+				style = "primary",
+				size = UDim2.fromOffset(104, 34),
+				position = UDim2.new(1, -116, 0, 22),
+				height = 34,
+				textSize = 11,
+			})
+			claim.Activated:Connect(function()
+				appRef.request("ClaimGoal", { period = period, id = goal.id })
+			end)
+		else
+			UIBuild.chip(row, "IN PROGRESS", Theme.Color.TealDim, {
+				size = UDim2.fromOffset(104, 26),
+				position = UDim2.new(1, -116, 0, 24),
+			})
+		end
+	end
+end
+
+local function renderEventSection(body, event)
+	section(body, "Server event", "One event at a time. Everyone in this server shares it and the reward.")
+	if not event then
+		UIBuild.text({
+			Parent = body,
+			Text = "No event data yet.",
+			TextSize = 10,
+			TextColor3 = Theme.Color.TextDim,
+			Size = UDim2.new(1, 0, 0, 18),
+		})
+		return
+	end
+	local row = card(body, 132)
+	UIBuild.text({
+		Parent = row,
+		Text = string.upper(event.name),
+		Font = Theme.Font.Display,
+		TextSize = 14,
+		TextColor3 = Theme.Color.Amber,
+		Position = UDim2.fromOffset(12, 8),
+		Size = UDim2.new(1, -140, 0, 18),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	})
+	UIBuild.chip(row, event.active and string.format("LIVE %ds", event.secondsLeft or 0) or string.format("IN %ds", event.secondsLeft or 0),
+		event.active and Theme.Color.AmberDim or Theme.Color.PanelAlt, {
+			size = UDim2.fromOffset(104, 24),
+			position = UDim2.new(1, -116, 0, 8),
+			textColor = event.active and Theme.Color.Text or Theme.Color.TextDim,
+		})
+	UIBuild.text({
+		Parent = row,
+		Text = event.desc or "",
+		TextSize = 9,
+		TextColor3 = Theme.Color.TextMuted,
+		Position = UDim2.fromOffset(12, 28),
+		Size = UDim2.new(1, -24, 0, 26),
+		TextWrapped = true,
+		TextYAlignment = Enum.TextYAlignment.Top,
+	})
+	UIBuild.text({
+		Parent = row,
+		Text = event.effect or "",
+		TextSize = 10,
+		TextColor3 = Theme.Color.Teal,
+		Position = UDim2.fromOffset(12, 58),
+		Size = UDim2.new(1, -24, 0, 16),
+	})
+	UIBuild.text({
+		Parent = row,
+		Text = string.format("Reward: $%s and %d research, paid once when the event ends.",
+			Util.formatNumber((event.reward and event.reward.cash) or 0), (event.reward and event.reward.research) or 0),
+		TextSize = 9,
+		TextColor3 = Theme.Color.Amber,
+		Position = UDim2.fromOffset(12, 78),
+		Size = UDim2.new(1, -24, 0, 16),
+	})
+	UIBuild.text({
+		Parent = row,
+		Text = string.format("%d explorer(s) taking part. Dig once during the event to qualify.", event.participants or 0),
+		TextSize = 9,
+		TextColor3 = Theme.Color.TextDim,
+		Position = UDim2.fromOffset(12, 96),
+		Size = UDim2.new(1, -24, 0, 16),
+	})
+end
+
 local function renderContracts(state)
 	local panel = panels.ContractUI
 	clearBody(panel.modal.body)
 	local body = panel.modal.body
 	panel.modal.subtitle.Text = string.format("%d completed · %d of %d slots used",
 		state.contracts.completed or 0, #(state.contracts.slots or {}), Contracts.maxActive)
+
+	renderEventSection(body, state.event)
+
+	local goals = state.goals or { daily = {}, weekly = {} }
+	renderGoalSection(body, "Daily goals", "Reset at 00:00 UTC every day. The reward pays once.", goals.daily or {}, "daily")
+	renderGoalSection(body, "Weekly goals", "Reset Monday 00:00 UTC. The reward pays once.", goals.weekly or {}, "weekly")
 
 	section(body, "Active contracts", "Progress is tracked by the server as you scan, dig and sell.")
 	if #(state.contracts.slots or {}) == 0 then
@@ -1141,22 +1289,183 @@ local function renderProfile(state)
 		appRef.request("Tutorial", { command = "replay" })
 		appRef.closePanel()
 	end)
-	local prestige = UIBuild.new("Frame", {
-		Parent = body,
-		BackgroundColor3 = Theme.Color.Panel,
-		BorderSizePixel = 0,
-		Size = UDim2.new(1, 0, 0, 54),
-	})
-	UIBuild.corner(prestige, Theme.Radius.Small)
+	-- Expedition Prestige: real reset, previewed before confirm.
+	section(body, "Expedition Prestige", "Optional long-term reset. Nothing resets until you confirm it.")
+	local level = PrestigeMath.count(state)
+	local current = PrestigeMath.bonusFor(level)
+	local requirement = PrestigeMath.requirement(state)
+	local tokens = (state.prestige and state.prestige.tokens) or 0
+	local summary = card(body, 152)
 	UIBuild.text({
-		Parent = prestige,
-		Text = "Expedition Prestige is planned for the long-term milestone (M5). It is not active and no reset is offered.",
-		TextSize = 9,
-		TextColor3 = Theme.Color.TextDim,
+		Parent = summary,
+		Text = string.format("PRESTIGE LEVEL %d", level),
+		Font = Theme.Font.Display,
+		TextSize = 14,
+		TextColor3 = Theme.Color.Amber,
 		Position = UDim2.fromOffset(12, 8),
-		Size = UDim2.new(1, -24, 0, 38),
+		Size = UDim2.new(1, -150, 0, 18),
+	})
+	UIBuild.chip(summary, string.format("%d TOKENS", tokens), Theme.Color.TealDim, {
+		size = UDim2.fromOffset(104, 24),
+		position = UDim2.new(1, -116, 0, 8),
+	})
+	UIBuild.text({
+		Parent = summary,
+		Text = string.format("RESEARCH +%d%% · SALES +%d%% · LUCK +%d%% · DISPLAY +%d",
+			math.floor(current.researchMult * 100 + 0.5),
+			math.floor(current.sellMult * 100 + 0.5),
+			math.floor(current.luck * 100 + 0.5),
+			current.museumSlots),
+		TextSize = 10,
+		TextColor3 = Theme.Color.Teal,
+		Position = UDim2.fromOffset(12, 30),
+		Size = UDim2.new(1, -24, 0, 16),
+	})
+	UIBuild.text({
+		Parent = summary,
+		Text = string.format("Needs %d relics recovered and $%s earned. You have %d relics and $%s.",
+			requirement.relicsNeed, Util.formatNumber(requirement.cashNeed),
+			requirement.relics, Util.formatNumber(requirement.cashEarned)),
+		TextSize = 9,
+		TextColor3 = requirement.met and Theme.Color.Teal or Theme.Color.TextMuted,
+		Position = UDim2.fromOffset(12, 52),
+		Size = UDim2.new(1, -24, 0, 32),
 		TextWrapped = true,
 	})
+	UIBuild.text({
+		Parent = summary,
+		Text = "Your relics, museum displays, catalogue and lifetime stats never reset.",
+		TextSize = 9,
+		TextColor3 = Theme.Color.TextDim,
+		Position = UDim2.fromOffset(12, 92),
+		Size = UDim2.new(1, -24, 0, 16),
+	})
+	local previewButton = UIBuild.button(summary, "Preview prestige", {
+		style = requirement.met and "primary" or "ghost",
+		size = UDim2.new(1, -24, 0, 34),
+		position = UDim2.fromOffset(12, 112),
+		height = 34,
+		textSize = 11,
+	})
+	previewButton.Activated:Connect(function()
+		local ok, plan = appRef.request("Prestige", { command = "preview" })
+		if ok and plan then
+			prestigePreview = plan
+			renderProfile(appRef.state)
+		end
+	end)
+
+	if prestigePreview then
+		local plan = prestigePreview
+		section(body, string.format("Prestige %d plan", plan.nextLevel), "This is exactly what the server will do when you confirm.")
+		local header = card(body, 58)
+		UIBuild.text({
+			Parent = header,
+			Text = string.format("RESEARCH +%d%% to +%d%% · SALES +%d%% to +%d%% · STARTING CASH $%s",
+				math.floor(plan.current.researchMult * 100 + 0.5),
+				math.floor(plan.bonus.researchMult * 100 + 0.5),
+				math.floor(plan.current.sellMult * 100 + 0.5),
+				math.floor(plan.bonus.sellMult * 100 + 0.5),
+				Util.formatNumber(plan.bonus.startingCash)),
+			TextSize = 10,
+			TextColor3 = Theme.Color.Teal,
+			Position = UDim2.fromOffset(12, 8),
+			Size = UDim2.new(1, -24, 0, 16),
+			TextWrapped = true,
+		})
+		UIBuild.text({
+			Parent = header,
+			Text = string.format("Kept: %d relic records, %d on display, %d catalogue entries.", plan.relics, plan.displayed, plan.discovered),
+			TextSize = 10,
+			TextColor3 = Theme.Color.Amber,
+			Position = UDim2.fromOffset(12, 30),
+			Size = UDim2.new(1, -24, 0, 20),
+			TextWrapped = true,
+		})
+
+		local resetCard = card(body, 30 + #plan.resets * 14)
+		UIBuild.text({
+			Parent = resetCard,
+			Text = "RESETS",
+			Font = Theme.Font.Display,
+			TextSize = 11,
+			TextColor3 = Theme.Color.Danger,
+			Position = UDim2.fromOffset(12, 8),
+			Size = UDim2.new(1, -24, 0, 16),
+		})
+		for index, line in ipairs(plan.resets) do
+			UIBuild.text({
+				Parent = resetCard,
+				Text = "· " .. line,
+				TextSize = 9,
+				TextColor3 = Theme.Color.TextMuted,
+				Position = UDim2.fromOffset(12, 24 + (index - 1) * 14),
+				Size = UDim2.new(1, -24, 0, 14),
+			})
+		end
+
+		local keepCard = card(body, 34 + #plan.keeps * 14)
+		UIBuild.text({
+			Parent = keepCard,
+			Text = "KEEPS",
+			Font = Theme.Font.Display,
+			TextSize = 11,
+			TextColor3 = Theme.Color.Success,
+			Position = UDim2.fromOffset(12, 8),
+			Size = UDim2.new(1, -24, 0, 16),
+		})
+		for index, line in ipairs(plan.keeps) do
+			UIBuild.text({
+				Parent = keepCard,
+				Text = "· " .. line,
+				TextSize = 9,
+				TextColor3 = Theme.Color.TextMuted,
+				Position = UDim2.fromOffset(12, 26 + (index - 1) * 14),
+				Size = UDim2.new(1, -24, 0, 14),
+			})
+		end
+
+		if not plan.available then
+			UIBuild.text({
+				Parent = body,
+				Text = "You cannot confirm yet. Reach the requirement first.",
+				TextSize = 10,
+				TextColor3 = Theme.Color.Warning,
+				Size = UDim2.new(1, 0, 0, 18),
+			})
+		end
+
+		local actions = UIBuild.new("Frame", {
+			Parent = body,
+			BackgroundTransparency = 1,
+			Size = UDim2.new(1, 0, 0, 44),
+		})
+		local cancel = UIBuild.button(actions, "Cancel", {
+			style = "ghost",
+			size = UDim2.fromOffset(140, 40),
+			position = UDim2.fromOffset(0, 0),
+			height = 40,
+			textSize = 11,
+		})
+		cancel.Activated:Connect(function()
+			prestigePreview = nil
+			renderProfile(appRef.state)
+		end)
+		if plan.available then
+			local confirm = UIBuild.button(actions, string.format("Confirm prestige %d", plan.nextLevel), {
+				style = "primary",
+				size = UDim2.new(1, -156, 0, 40),
+				position = UDim2.fromOffset(156, 0),
+				height = 40,
+				textSize = 11,
+			})
+			confirm.Activated:Connect(function()
+				appRef.request("Prestige", { command = "confirm" })
+				prestigePreview = nil
+				renderProfile(appRef.state)
+			end)
+		end
+	end
 end
 
 -- SETTINGS ------------------------------------------------------------------

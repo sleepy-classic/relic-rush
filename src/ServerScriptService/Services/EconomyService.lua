@@ -9,6 +9,8 @@ local Valuation = require(ReplicatedStorage.Shared.Valuation)
 local PlayerData = require(script.Parent.PlayerDataService)
 local RelicService = require(script.Parent.RelicService)
 local ContractService = require(script.Parent.ContractService)
+local EventService = require(script.Parent.EventService)
+local GoalService = require(script.Parent.GoalService)
 local TutorialService = require(script.Parent.TutorialService)
 
 local EconomyService = {}
@@ -78,6 +80,7 @@ local function decide(player, payload)
 		data.stats.sold = data.stats.sold + 1
 		PlayerData.GrantCash(player, breakdown.total)
 		ContractService.track(player, { kind = "sell", amount = 1 })
+		GoalService.track(player, { kind = "sell", amount = 1 })
 		TutorialService.advance(player, "decide")
 		PlayerData.PushState(player)
 		return { ok = true, data = { choice = "sell", cash = breakdown.total, breakdown = breakdown } }
@@ -87,12 +90,15 @@ local function decide(player, payload)
 			return { ok = false, error = "This relic is locked. Unlock it first." }
 		end
 		local points = Valuation.researchPoints(record, def, stats.researchMult)
+		-- The Research Convoy event doubles research for its window.
+		points = math.floor(points * EventService.ResearchMultiplier() + 0.5)
 		if not RelicService.removeFromInventory(data, record.uid) then
 			return { ok = false, error = "Relic is not in your backpack." }
 		end
 		data.relics[record.uid] = nil
 		data.stats.researched = data.stats.researched + 1
 		PlayerData.GrantResearch(player, points)
+		GoalService.track(player, { kind = "research", amount = 1 })
 		TutorialService.advance(player, "decide")
 		PlayerData.PushState(player)
 		return { ok = true, data = { choice = "research", research = points } }
@@ -112,6 +118,7 @@ local function decide(player, payload)
 			return { ok = false, error = "Relic is not in your backpack." }
 		end
 		data.stats.displayed = data.stats.displayed + 1
+		GoalService.track(player, { kind = "display", amount = 1 })
 		TutorialService.advance(player, "decide")
 		PlayerData.PushState(player)
 		return { ok = true, data = { choice = "display", slot = slot } }

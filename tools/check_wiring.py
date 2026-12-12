@@ -3,7 +3,7 @@
 - every require(...) resolves to a real module in the Rojo tree
 - every remote action the client sends exists in the server router
 - every service with Start() is started from Main
-- the milestone stubs stay unwired
+- the remaining milestone stub stays unwired
 Exit 1 on any problem."""
 import json
 import os
@@ -220,7 +220,7 @@ def check_services_started():
 
 
 def check_stubs():
-    stubs = ["PrestigeService", "EventService", "LeaderboardService", "PurchaseService"]
+    stubs = ["PurchaseService"]
     main_source = open(MODULES["ServerScriptService/Main"], "r", encoding="utf-8").read()
     client_source = "\n".join(
         open(full, "r", encoding="utf-8").read()

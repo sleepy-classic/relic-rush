@@ -20,6 +20,13 @@ MODULES = [
     ("Config", "Regions"),
     ("Config", "Outpost"),
     ("Config", "Tutorial"),
+    ("Config", "Prestige"),
+    ("Config", "Events"),
+    ("Config", "Goals"),
+    ("Shared", "Prestige"),
+    ("Shared", "EventSchedule"),
+    ("Shared", "EventReward"),
+    ("Shared", "Goals"),
     ("Shared", "Util"),
     ("Shared", "Valuation"),
     ("Shared", "RelicRoll"),
@@ -116,6 +123,13 @@ local PlotOwnership = ROOT.Shared.PlotOwnership
 local ContractBoard = ROOT.Shared.ContractBoard
 local ContractProgress = ROOT.Shared.ContractProgress
 local Leaderboard = ROOT.Shared.Leaderboard
+local PrestigeMath = ROOT.Shared.Prestige
+local PrestigeConfig = ROOT.Config.Prestige
+local EventConfig = ROOT.Config.Events
+local EventSchedule = ROOT.Shared.EventSchedule
+local EventReward = ROOT.Shared.EventReward
+local GoalMath = ROOT.Shared.Goals
+local GoalConfig = ROOT.Config.Goals
 
 check(Relics.count >= 96, "catalogue has 96+ relics, got " .. Relics.count)
 check(Relics.count >= 130, "world expansion adds regional relics, got " .. Relics.count)
@@ -632,6 +646,170 @@ end
 local topFive = Leaderboard.build(many, 5)
 check(#topFive.most == 5, "the server board keeps the top five")
 check(topFive.most[1].name == "P12", "the top five are ordered by relics")
+
+-- Expedition Prestige -------------------------------------------------------
+check(PrestigeMath.bonusFor(0).researchMult == 0, "prestige 0 carries no bonus")
+local p1 = PrestigeMath.bonusFor(1)
+local p2 = PrestigeMath.bonusFor(2)
+almost(p1.researchMult, PrestigeConfig.perLevel.researchMult, 1e-9, "prestige 1 research bonus matches the config")
+almost(p1.sellMult, PrestigeConfig.perLevel.sellMult, 1e-9, "prestige 1 sale bonus matches the config")
+check(p2.researchMult > p1.researchMult and p2.sellMult > p1.sellMult, "prestige bonuses grow every level")
+check(p2.museumSlots == 1 and p1.museumSlots == 0, "a display slot arrives every two prestiges")
+check(p1.startingCash > PrestigeConfig.startingCash, "prestige raises starting cash")
+check(PrestigeMath.bonusFor(99).level == PrestigeConfig.maxLevel, "prestige is capped at the maximum level")
+
+local function testProfile()
+	return {
+		cash = 9999,
+		researchPoints = 123,
+		relics = {
+			a = { uid = "a", id = "quartz_point", displaySlot = 1 },
+			b = { uid = "b", id = "quartz_point" },
+		},
+		inventory = { "b" },
+		discovered = { quartz_point = { count = 2 } },
+		equipment = { owned = { field_scanner = true, hand_excavator = true, echo_scanner = true } },
+		regions = { meadowlands = true, desert = true },
+		zoneUnlocks = { fields = true, creek = true },
+		region = "desert",
+		research = { completed = { lab_basics = true } },
+		outpost = { stations = { research_lab = 3 } },
+		contracts = { slots = {}, completed = 7 },
+		stats = { extractions = 40, cashEarned = 9000, scans = 5 },
+		prestige = { count = 0, tokens = 0 },
+		regionProgress = { desert = { surveyed = {} } },
+		shortcuts = { desert = true },
+		goals = { day = 1, week = 1, daily = {}, weekly = {} },
+	}
+end
+
+local profile = testProfile()
+local requirement = PrestigeMath.requirement(profile)
+check(requirement.met, "prestige is available at 40 relics and 9000 earned")
+check(requirement.relics == 40 and requirement.relicsNeed == PrestigeConfig.require.relics, "the requirement reports relics found and needed")
+local preview = PrestigeMath.preview(profile)
+check(preview.available, "the preview is available")
+check(preview.relics == 2 and preview.displayed == 1 and preview.discovered == 1, "the preview counts what it keeps")
+check(#preview.resets > 0 and #preview.keeps > 0, "the preview lists what resets and what stays")
+
+local result = PrestigeMath.apply(profile, 12345)
+check(result.ok, "prestige applies when the requirement is met")
+check(profile.prestige.count == 1 and profile.prestige.tokens == 1, "prestige level and tokens go up by one")
+check(profile.prestige.lastAt == 12345, "prestige records when it happened")
+check(profile.relics.a ~= nil and profile.relics.a.displaySlot == 1, "the displayed relic stays on its plinth")
+check(profile.inventory[1] == "b" and profile.relics.b ~= nil, "backpack relics are kept")
+check(profile.discovered.quartz_point ~= nil, "the collection record is kept")
+check(profile.stats.extractions == 40 and profile.stats.cashEarned == 9000, "lifetime stats are kept")
+check(profile.cash == p1.startingCash, "cash resets to the prestige starting cash")
+check(profile.researchPoints == 0 and next(profile.research.completed) == nil, "research points and projects reset")
+check(profile.equipment.owned.echo_scanner == nil and profile.equipment.owned.field_scanner == true, "equipment resets to the starting kit")
+check(profile.outpost.stations.research_lab == 1, "outpost stations reset to level 1")
+check(profile.regions.desert == nil and profile.region == "meadowlands", "regions relock and the player returns to the outpost")
+check(profile.contracts.completed == 7 and #profile.contracts.slots == 0, "the completed contract count stays and slots clear")
+check(profile.goals.day == 1, "daily goal progress survives a prestige")
+
+local bonusStats = Stats.compute(profile)
+local plainStats = Stats.compute(testProfile())
+check(bonusStats.researchMult > plainStats.researchMult, "prestige raises the research multiplier")
+check(bonusStats.sellMult > plainStats.sellMult, "prestige raises the sale multiplier")
+check(bonusStats.museumSlots == plainStats.museumSlots, "prestige 1 adds no display slot yet")
+
+local fresh = testProfile()
+fresh.stats.extractions = 3
+fresh.stats.cashEarned = 10
+check(not PrestigeMath.requirement(fresh).met, "a new profile cannot prestige")
+local blocked = PrestigeMath.apply(fresh, 1)
+check(not blocked.ok and fresh.prestige.count == 0 and fresh.cash == 9999, "a refused prestige changes nothing")
+
+local maxed = testProfile()
+maxed.prestige = { count = PrestigeConfig.maxLevel, tokens = 20 }
+check(not PrestigeMath.apply(maxed, 1).ok, "the maximum prestige level refuses another reset")
+
+-- Server events --------------------------------------------------------------
+local cycle = EventConfig.cycleSeconds
+local active = EventConfig.activeSeconds
+check(active < cycle, "the event window is shorter than the cycle")
+for _, def in ipairs(EventConfig.list) do
+	check(def.luckBonus > 0 or def.researchMult > 1, def.id .. " changes luck or research")
+	check(def.reward.cash > 0 and def.reward.research >= 0, def.id .. " pays a reward")
+	check(type(def.effect) == "string" and #def.effect > 5, def.id .. " states its effect")
+end
+
+local first = EventSchedule.at(0, cycle, active, #EventConfig.list)
+check(first.active, "an event runs at the top of the cycle")
+check(first.eventIndex == 1, "the first event in the list runs first")
+check(first.secondsLeft == active, "the countdown starts at the event length")
+local middle = EventSchedule.at(math.floor(active / 2), cycle, active, #EventConfig.list)
+check(middle.active and middle.secondsLeft < active and middle.secondsLeft > 0, "the countdown falls while the event runs")
+local ended = EventSchedule.at(active, cycle, active, #EventConfig.list)
+check(not ended.active, "the event ends after its own window")
+check(ended.nextStart == cycle - active, "the next event is scheduled after the calm window")
+check(ended.secondsLeft == cycle - active, "the calm window counts down to the next event")
+local nextEvent = EventSchedule.at(cycle, cycle, active, #EventConfig.list)
+check(nextEvent.active and nextEvent.eventIndex == 2, "the next cycle runs the next event")
+check(nextEvent.eventIndex ~= first.eventIndex, "only one event runs at a time")
+local wrapped = EventSchedule.at(cycle * #EventConfig.list, cycle, active, #EventConfig.list)
+check(wrapped.eventIndex == 1, "the event list repeats in order")
+check(EventSchedule.at(cycle * 3 + 1, cycle, active, #EventConfig.list).eventIndex == 4, "the fourth cycle runs the fourth event")
+
+local earned = { events = { paid = {} } }
+local pay, payErr = EventReward.claim(earned, 7, EventConfig.list[1])
+check(pay ~= nil and payErr == nil, "an event pays its reward")
+check(pay.cash == EventConfig.list[1].reward.cash and pay.research == EventConfig.list[1].reward.research, "the reward matches the event config")
+local again, againErr = EventReward.claim(earned, 7, EventConfig.list[1])
+check(again == nil and againErr == "already_paid", "an event reward is paid only once")
+local later = EventReward.claim(earned, 8, EventConfig.list[1])
+check(later ~= nil, "the next event cycle can pay again")
+check(EventReward.paid(earned, 7) and EventReward.paid(earned, 8), "the profile remembers both paid cycles")
+check(not EventReward.paid(earned, 9), "a cycle that never paid reads as unpaid")
+
+-- Daily and weekly goals ------------------------------------------------------
+local DAY = 86400
+-- 1970-01-05 00:00 UTC is a Monday.
+local monday = 4 * DAY
+check(GoalMath.dayKey(10 * DAY + DAY - 1) == 10, "the day key is the UTC day")
+check(GoalMath.dayKey(11 * DAY) ~= GoalMath.dayKey(11 * DAY - 1), "the day changes exactly at UTC midnight")
+check(GoalMath.weekKey(monday) ~= GoalMath.weekKey(monday - 1), "the week changes at Monday 00:00 UTC")
+check(GoalMath.weekKey(monday + 6 * DAY) == GoalMath.weekKey(monday), "Monday to Sunday is one week")
+
+local gdata = { goals = {} }
+local firstReset = GoalMath.ensure(gdata, monday, GoalConfig)
+check(firstReset.dayReset and firstReset.weekReset, "the first visit opens both periods")
+local dailyGoal = GoalConfig.daily[1]
+local entry = gdata.goals.daily[dailyGoal.id]
+check(entry ~= nil and entry.progress == 0 and entry.claimed == false, "every daily goal starts at zero")
+
+local earlyClaim, earlyErr = GoalMath.claim(gdata, "daily", GoalConfig.daily[2].id, monday, GoalConfig)
+check(earlyClaim == nil and earlyErr == "not_complete", "an incomplete goal cannot be claimed")
+check(GoalMath.claim(gdata, "monthly", dailyGoal.id, monday, GoalConfig) == nil, "an unknown period cannot be claimed")
+
+local moved, completedGoals = GoalMath.track(gdata, { kind = dailyGoal.kind, amount = dailyGoal.target }, monday, GoalConfig)
+check(moved > 0, "tracking moves the matching goals")
+check(#completedGoals >= 1, "tracking reports the completed goal")
+local claimedDef = GoalMath.claim(gdata, "daily", dailyGoal.id, monday, GoalConfig)
+check(claimedDef ~= nil and claimedDef.id == dailyGoal.id, "a complete goal can be claimed")
+local secondClaim, secondErr = GoalMath.claim(gdata, "daily", dailyGoal.id, monday, GoalConfig)
+check(secondClaim == nil and secondErr == "already_claimed", "a goal cannot be claimed twice")
+
+-- Reset boundary: 23:59:59 keeps the day, midnight starts a clean day.
+local sameDay = GoalMath.ensure(gdata, monday + DAY - 1, GoalConfig)
+check(not sameDay.dayReset and not sameDay.weekReset, "no reset before UTC midnight")
+check(gdata.goals.daily[dailyGoal.id].claimed == true, "the claim survives the day it was made")
+local nextDay = GoalMath.ensure(gdata, monday + DAY, GoalConfig)
+check(nextDay.dayReset and not nextDay.weekReset, "the day resets at UTC midnight")
+check(gdata.goals.daily[dailyGoal.id].progress == 0 and gdata.goals.daily[dailyGoal.id].claimed == false, "a new day starts clean")
+check(#GoalConfig.weekly > 0 and gdata.goals.weekly[dailyGoal.id] == nil, "daily and weekly goals are separate lists")
+
+local sundayNight = monday + 6 * DAY + DAY - 1
+local sameWeek = GoalMath.ensure(gdata, sundayNight, GoalConfig)
+check(not sameWeek.weekReset, "Sunday night is still the same week")
+local nextWeek = GoalMath.ensure(gdata, monday + 7 * DAY, GoalConfig)
+check(nextWeek.weekReset, "the week resets on Monday 00:00 UTC")
+
+local snapshot = GoalMath.snapshot(gdata, monday + 8 * DAY, GoalConfig)
+check(#snapshot.daily == #GoalConfig.daily and #snapshot.weekly == #GoalConfig.weekly, "the snapshot lists every goal")
+check(snapshot.daily[1].target == GoalConfig.daily[1].target and snapshot.daily[1].reward.cash > 0, "the snapshot carries target and reward")
+check(snapshot.daily[1].progress == 0 and snapshot.daily[1].claimed == false, "the snapshot starts clean after the reset")
 
 print(string.format("checks=%d failures=%d", checks, failures))
 if failures > 0 then

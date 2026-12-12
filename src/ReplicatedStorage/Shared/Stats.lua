@@ -7,6 +7,7 @@ local Balance = require(root.Config.Balance)
 local Equipment = require(root.Config.Equipment)
 local Research = require(root.Config.Research)
 local Outpost = require(root.Config.Outpost)
+local Prestige = require(root.Shared.Prestige)
 
 local Stats = {}
 
@@ -67,6 +68,13 @@ function Stats.compute(data)
 				end
 			end
 		end
+
+		-- Expedition Prestige: the permanent bonus a reset buys.
+		local prestige = Prestige.bonusFor(Prestige.count(data))
+		result.researchMult = (result.researchMult or 1) + prestige.researchMult
+		result.sellMult = (result.sellMult or 1) + prestige.sellMult
+		result.luck = (result.luck or 0) + prestige.luck
+		result.museumSlots = (result.museumSlots or 0) + prestige.museumSlots
 	end
 
 	-- Soft caps keep late-game numbers sane.

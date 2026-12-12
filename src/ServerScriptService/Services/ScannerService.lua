@@ -14,6 +14,7 @@ local Coolant = require(ReplicatedStorage.Shared.Coolant)
 local WorldState = require(script.Parent.Parent.World.WorldState)
 local PlayerData = require(script.Parent.PlayerDataService)
 local ContractService = require(script.Parent.ContractService)
+local GoalService = require(script.Parent.GoalService)
 local TutorialService = require(script.Parent.TutorialService)
 
 local ScannerService = {}
@@ -168,6 +169,7 @@ local function scan(player)
 	end
 
 	ContractService.track(player, { kind = "survey", amount = 1, region = data.region })
+	GoalService.track(player, { kind = "scan", amount = 1 })
 	TutorialService.advance(player, "scan")
 
 	local preview = nil

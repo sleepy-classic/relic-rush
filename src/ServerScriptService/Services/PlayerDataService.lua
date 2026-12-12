@@ -13,6 +13,7 @@ local Stats = require(ReplicatedStorage.Shared.Stats)
 local Weather = require(ReplicatedStorage.Shared.Weather)
 local Coolant = require(ReplicatedStorage.Shared.Coolant)
 local RegionProgress = require(ReplicatedStorage.Shared.RegionProgress)
+local GoalMath = require(ReplicatedStorage.Shared.Goals)
 local Signal = require(ReplicatedStorage.Shared.Signal)
 local Net = require(ReplicatedStorage.Shared.Net)
 local WorldState = require(script.Parent.Parent.World.WorldState)
@@ -30,11 +31,18 @@ local JOB_ID = (game.JobId ~= "" and game.JobId) or ("studio_" .. tostring(os.ti
 local sessions = {}
 local shuttingDown = false
 local leaderboardProvider = nil
+local eventProvider = nil
 local store = DataStoreService:GetDataStore(STORE_NAME)
 
 -- Main registers the server-scoped ranking builder before any session starts.
 function PlayerData.SetLeaderboardProvider(provider)
 	leaderboardProvider = provider
+end
+
+-- Main registers the event snapshot builder, so this service never has to
+-- require EventService back.
+function PlayerData.SetEventProvider(provider)
+	eventProvider = provider
 end
 
 local function now()
@@ -80,7 +88,9 @@ local function newProfile()
 		},
 		tutorial = { step = 1, done = false, skipped = false, rewarded = false },
 		settings = { simplifiedExtraction = false, reducedMotion = false, highContrast = false, uiScale = 1 },
-		prestige = { count = 0, tokens = 0 },
+		prestige = { count = 0, tokens = 0, lastAt = 0 },
+		goals = { day = 0, week = 0, daily = {}, weekly = {} },
+		events = { paid = {}, lastPaidCycle = 0, lastEvent = nil },
 		battery = Balance.BaseStats.batteryMax,
 		batteryAt = stamp,
 		coolant = Balance.Coolant.max,
@@ -103,6 +113,12 @@ local function migrate(data)
 		data.prestige = data.prestige or template.prestige
 		data.battery = data.battery or template.battery
 		data.version = 2
+	end
+	if data.version < 4 then
+		data.goals = data.goals or template.goals
+		data.events = data.events or template.events
+		data.prestige = data.prestige or template.prestige
+		data.version = 4
 	end
 	for key, value in pairs(template) do
 		if data[key] == nil then
@@ -148,6 +164,26 @@ local function migrate(data)
 	if type(data.contracts.offers) ~= "table" then
 		data.contracts.offers = {}
 	end
+	if type(data.goals) ~= "table" then
+		data.goals = template.goals
+	end
+	if type(data.goals.daily) ~= "table" then
+		data.goals.daily = {}
+	end
+	if type(data.goals.weekly) ~= "table" then
+		data.goals.weekly = {}
+	end
+	if type(data.events) ~= "table" then
+		data.events = template.events
+	end
+	if type(data.events.paid) ~= "table" then
+		data.events.paid = {}
+	end
+	if type(data.prestige) ~= "table" then
+		data.prestige = template.prestige
+	end
+	data.prestige.count = math.max(0, math.floor(tonumber(data.prestige.count) or 0))
+	data.prestige.tokens = math.max(0, math.floor(tonumber(data.prestige.tokens) or 0))
 	if type(data.tutorial) ~= "table" then
 		data.tutorial = template.tutorial
 	end
@@ -336,6 +372,10 @@ function PlayerData.BuildState(player)
 		playSeconds = playSeconds + math.max(0, math.floor(os.clock() - session.joinClock))
 	end
 
+	-- Daily and weekly goals roll over on the same UTC clock for everyone.
+	local goals = GoalMath.snapshot(data, now())
+	local event = eventProvider and eventProvider() or nil
+
 	-- Presence: who is in this server and which plot is theirs. The client
 	-- only ever reads this; plot claims stay on the server.
 	local roster = {}
@@ -413,6 +453,8 @@ function PlayerData.BuildState(player)
 			shortcutNeeds = (Regions.get(data.region) and Regions.get(data.region).shortcut and Regions.get(data.region).shortcut.discoveriesNeeded) or nil,
 		},
 		sites = WorldState.ClientSites(data, stats),
+		goals = goals,
+		event = event,
 		players = roster,
 		server = { count = #roster, max = Balance.Players.max },
 		leaderboard = leaderboardProvider and leaderboardProvider(entries) or { deepest = {}, most = {}, rarest = {} },

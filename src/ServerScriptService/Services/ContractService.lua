@@ -8,6 +8,7 @@ local Balance = require(ReplicatedStorage.Config.Balance)
 local ContractBoard = require(ReplicatedStorage.Shared.ContractBoard)
 local ContractProgress = require(ReplicatedStorage.Shared.ContractProgress)
 local PlayerData = require(script.Parent.PlayerDataService)
+local GoalService = require(script.Parent.GoalService)
 
 local ContractService = {}
 
@@ -148,6 +149,7 @@ function ContractService.claim(player, payload)
 	refreshOffers(data)
 	PlayerData.GrantCash(player, cash)
 	PlayerData.GrantResearch(player, template.reward.research)
+	GoalService.track(player, { kind = "contract", amount = 1 })
 	PlayerData.Toast(player, string.format("%s complete: +$%d, +%d research.", template.title, cash, template.reward.research), "success")
 	PlayerData.Touch(player)
 	return { ok = true, data = { cash = cash, research = template.reward.research } }

@@ -295,20 +295,47 @@ function HUD.init(app)
 	toastLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 
 	app.onState(HUD.update)
+
+	-- One string rebuild a second keeps the event countdown honest without any
+	-- extra network traffic and without moving the HUD layout.
+	task.spawn(function()
+		while true do
+			task.wait(1)
+			renderStatus()
+		end
+	end)
 end
 
-function HUD.update(state)
+-- The status line keeps its own copy of the last state so the event
+-- countdown can tick between server pushes.
+local statusState = nil
+local statusAt = 0
+
+local function renderStatus()
+	local state = statusState
 	if not state then
 		return
 	end
 	local region = Regions.get(state.region)
 	widgets.region.Text = string.upper(region and region.name or "UNKNOWN")
+	local elapsed = math.max(0, os.clock() - statusAt)
 	local server = state.server or {}
 	local bits = {
 		string.upper(region and region.name or ""),
 		string.format("%d SITES", #(state.sites or {})),
 		string.format("%d/%d PLAYERS", server.count or 1, server.max or 12),
 	}
+	-- The server event keeps its countdown in the existing status line, so the
+	-- HUD layout stays as it is.
+	local event = state.event
+	if event then
+		local left = math.max(0, math.floor((event.secondsLeft or 0) - elapsed + 0.5))
+		if event.active then
+			table.insert(bits, string.format("%s %ds", string.upper(event.short or event.name), left))
+		else
+			table.insert(bits, string.format("%s IN %ds", string.upper(event.short or event.name), left))
+		end
+	end
 	local weather = state.weather
 	if weather then
 		if weather.active then
@@ -326,6 +353,15 @@ function HUD.update(state)
 	else
 		widgets.regionSub.TextColor3 = Theme.Color.TextMuted
 	end
+end
+
+function HUD.update(state)
+	if not state then
+		return
+	end
+	statusState = state
+	statusAt = os.clock()
+	renderStatus()
 	widgets.cash.value.Text = "$" .. Util.formatNumber(state.cash)
 	widgets.research.value.Text = Util.formatNumber(state.researchPoints)
 	local carry = state.derived and state.derived.carry or 8

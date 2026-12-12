@@ -23,6 +23,7 @@ local Tutorial = require(Services.TutorialService)
 local Purchase = require(Services.PurchaseService)
 local Prestige = require(Services.PrestigeService)
 local Events = require(Services.EventService)
+local Goals = require(Services.GoalService)
 local Leaderboard = require(Services.LeaderboardService)
 
 local MeadowlandsBuilder = require(World.MeadowlandsBuilder)
@@ -125,6 +126,12 @@ local ACTIONS = {
 		PlayerData.PushState(player)
 		return { ok = true }
 	end,
+	ClaimGoal = function(player, payload)
+		return Goals.Handle(player, "ClaimGoal", payload)
+	end,
+	Prestige = function(player, payload)
+		return Prestige.Handle(player, "Prestige", payload)
+	end,
 }
 
 local function fail(code, message)
@@ -189,9 +196,11 @@ PlotService.Start()
 
 -- Services. PlayerData last: it starts sessions and fires Ready.
 PlayerData.SetLeaderboardProvider(Leaderboard.Build)
+PlayerData.SetEventProvider(Events.Snapshot)
 Tutorial.Start()
 Extraction.Start()
 Contracts.Start()
+Goals.Start()
 OutpostBuilder.Start()
 Scanner.Start()
 Purchase.Start()
@@ -208,4 +217,4 @@ task.spawn(function()
 	end
 end)
 
-print("[RelicRush] server ready: six regions built, 16 services online, 12 plot slots.")
+print("[RelicRush] server ready: six regions built, 18 services online, 12 plot slots.")
