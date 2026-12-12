@@ -303,7 +303,24 @@ function HUD.update(state)
 	end
 	local region = Regions.get(state.region)
 	widgets.region.Text = string.upper(region and region.name or "UNKNOWN")
-	widgets.regionSub.Text = string.upper(string.format("%s · %d SITES", region and region.name or "", #(state.sites or {})))
+	local bits = { string.upper(region and region.name or ""), string.format("%d SITES", #(state.sites or {})) }
+	local weather = state.weather
+	if weather then
+		if weather.active then
+			table.insert(bits, string.format("SANDSTORM %ds", weather.secondsLeft or 0))
+		else
+			table.insert(bits, string.format("STORM IN %ds", weather.nextStart or 0))
+		end
+	end
+	if state.coolant and state.coolantMax then
+		table.insert(bits, string.format("COOLANT %d%%", math.floor(state.coolant / state.coolantMax * 100 + 0.5)))
+	end
+	widgets.regionSub.Text = table.concat(bits, " · ")
+	if region and region.id == "voltic" and state.coolant and state.coolantMax and state.coolant / state.coolantMax < 0.25 then
+		widgets.regionSub.TextColor3 = Theme.Color.Danger
+	else
+		widgets.regionSub.TextColor3 = Theme.Color.TextMuted
+	end
 	widgets.cash.value.Text = "$" .. Util.formatNumber(state.cash)
 	widgets.research.value.Text = Util.formatNumber(state.researchPoints)
 	local carry = state.derived and state.derived.carry or 8

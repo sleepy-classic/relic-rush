@@ -94,6 +94,76 @@ local function statPair(parent, caption, value, offsetX, offsetY, width)
 end
 
 -- MAP -----------------------------------------------------------------------
+local function oddsLine(def)
+	local total = Regions.weightTotal(def.rarityWeights)
+	local parts = {}
+	for _, rarityId in ipairs(Rarities.order) do
+		local weight = def.rarityWeights and def.rarityWeights[rarityId]
+		if weight and weight > 0 then
+			local percent = weight / total * 100
+			local text
+			if percent >= 10 then
+				text = string.format("%.0f%%", percent)
+			elseif percent >= 1 then
+				text = string.format("%.1f%%", percent)
+			else
+				text = string.format("%.2f%%", percent)
+			end
+			table.insert(parts, string.sub(string.upper(Rarities.get(rarityId).name), 1, 1) .. " " .. text)
+		end
+	end
+	return table.concat(parts, "  ")
+end
+
+local function requirementLine(def)
+	if not def.unlock then
+		return "Open from the start"
+	end
+	local bits = {}
+	if def.unlock.cash and def.unlock.cash > 0 then
+		table.insert(bits, "$" .. Util.formatNumber(def.unlock.cash))
+	end
+	if def.unlock.equipment then
+		local gear = Equipment.get(def.unlock.equipment)
+		table.insert(bits, gear and gear.name or def.unlock.equipment)
+	end
+	if def.unlock.research then
+		local node = Research.get(def.unlock.research)
+		table.insert(bits, "Research: " .. (node and node.name or def.unlock.research))
+	end
+	return table.concat(bits, " · ")
+end
+
+local function progressBar(parent, caption, value, total, color, offsetY)
+	local row = UIBuild.new("Frame", {
+		Parent = parent,
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, 24),
+		Position = UDim2.fromOffset(12, offsetY),
+	})
+	UIBuild.text({
+		Parent = row,
+		Text = string.upper(caption),
+		TextSize = 9,
+		TextColor3 = Theme.Color.TextMuted,
+		Size = UDim2.new(1, -92, 0, 11),
+	})
+	UIBuild.text({
+		Parent = row,
+		Text = string.format("%d/%d", value, total),
+		TextSize = 9,
+		TextColor3 = Theme.Color.Text,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		Position = UDim2.new(1, -84, 0, 0),
+		Size = UDim2.fromOffset(84, 11),
+	})
+	local bar = UIBuild.bar(row, { size = UDim2.new(1, -12, 0, 6), color = color })
+	bar.track.Position = UDim2.fromOffset(0, 13)
+	bar.track.Size = UDim2.new(1, -12, 0, 6)
+	bar.set(total > 0 and value / total or 0)
+	return row
+end
+
 local function renderMap(state)
 	local panel = panels.MapUI
 	clearBody(panel.modal.body)
@@ -101,7 +171,32 @@ local function renderMap(state)
 	local region = Regions.get(state.region) or Regions.get("meadowlands")
 	panel.modal.subtitle.Text = region.blurb
 
-	section(body, "Meadowlands zones", "Sites are called out by type. Locked zones hide their sites.")
+	-- Region progress: sites surveyed, relics found, family sets completed.
+	local progress = state.regionProgress or {}
+	local foundProgress = UIBuild.new("Frame", {
+		Parent = body,
+		BackgroundColor3 = Theme.Color.Panel,
+		BorderSizePixel = 0,
+		Size = UDim2.new(1, 0, 0, 106),
+	})
+	UIBuild.corner(foundProgress, Theme.Radius.Small)
+	UIBuild.stroke(foundProgress, Theme.Color.LineSoft, 1)
+	UIBuild.text({
+		Parent = foundProgress,
+		Text = string.upper(region.name) .. " PROGRESS",
+		Font = Theme.Font.Display,
+		TextSize = 12,
+		TextColor3 = Theme.Color.Amber,
+		Position = UDim2.fromOffset(12, 6),
+		Size = UDim2.new(1, -24, 0, 16),
+	})
+	progressBar(foundProgress, "Sites surveyed", progress.surveyed or 0, progress.sitesTotal or 0, Theme.Color.Teal, 24)
+	progressBar(foundProgress, "Relics found", progress.found or 0, progress.poolSize or 0, Theme.Color.Amber, 52)
+	progressBar(foundProgress, "Family sets", progress.setsCompleted or 0, progress.setsTotal or 0, Theme.Color.Success, 80)
+
+	if region.zones then
+		section(body, region.name .. " zones", "Sites are called out by type. Locked zones hide their sites.")
+	end
 	for _, zoneId in ipairs({ "fields", "creek" }) do
 		local zone = region.zones and region.zones[zoneId]
 		if zone then
@@ -154,20 +249,12 @@ local function renderMap(state)
 		end
 	end
 
-	local returnButton = UIBuild.button(body, "Return to the outpost", {
-		style = "teal",
-		height = 44,
-	})
-	returnButton.Activated:Connect(function()
-		appRef.request("ReturnToOutpost")
-		appRef.closePanel()
-	end)
-
-	section(body, "Regions", "Only Meadowlands is built in this milestone. The others are listed with their status.")
+	section(body, "Regions", "Each card shows the lock, the requirement, the published odds and what the region is known for.")
 	for _, id in ipairs(Regions.order) do
 		local def = Regions.get(id)
-		local row = card(body, 78)
 		local here = state.region == id
+		local unlocked = state.regions and state.regions[id] == true or id == "meadowlands"
+		local row = card(body, here and 232 or 164)
 		UIBuild.text({
 			Parent = row,
 			Text = string.upper(def.name),
@@ -175,43 +262,109 @@ local function renderMap(state)
 			TextSize = 14,
 			TextColor3 = here and Theme.Color.Amber or Theme.Color.Text,
 			Position = UDim2.fromOffset(12, 8),
-			Size = UDim2.new(0.6, 0, 0, 20),
+			Size = UDim2.new(1, -150, 0, 20),
+			TextTruncate = Enum.TextTruncate.AtEnd,
 		})
+		if here then
+			UIBuild.chip(row, "You are here", Theme.Color.AmberDim, {
+				size = UDim2.fromOffset(112, 24),
+				position = UDim2.new(1, -124, 0, 10),
+			})
+		elseif unlocked then
+			UIBuild.chip(row, "Open", Theme.Color.TealDim, {
+				size = UDim2.fromOffset(70, 24),
+				position = UDim2.new(1, -82, 0, 10),
+			})
+		else
+			UIBuild.chip(row, "Locked", Theme.Color.PanelAlt, {
+				size = UDim2.fromOffset(70, 24),
+				position = UDim2.new(1, -82, 0, 10),
+				textColor = Theme.Color.TextDim,
+			})
+		end
 		UIBuild.text({
 			Parent = row,
-			Text = def.blurb,
+			Text = def.knownFor or def.blurb,
 			TextSize = 10,
 			TextColor3 = Theme.Color.TextMuted,
 			Position = UDim2.fromOffset(12, 30),
-			Size = UDim2.new(1, -150, 0, 34),
+			Size = UDim2.new(1, -24, 0, 24),
 			TextWrapped = true,
+			TextYAlignment = Enum.TextYAlignment.Top,
 		})
-		if not def.available then
-			UIBuild.chip(row, def.note or "Locked", Theme.Color.Panel, {
-				size = UDim2.fromOffset(150, 26),
-				position = UDim2.new(1, -162, 0, 12),
-				textColor = Theme.Color.TextDim,
-			})
-		elseif here then
-			UIBuild.chip(row, "You are here", Theme.Color.AmberDim, {
-				size = UDim2.fromOffset(120, 26),
-				position = UDim2.new(1, -132, 0, 12),
-			})
-		else
-			local travel = UIBuild.button(row, "Travel", {
-				style = "primary",
-				size = UDim2.fromOffset(100, 34),
-				position = UDim2.new(1, -112, 0, 10),
+		UIBuild.text({
+			Parent = row,
+			Text = oddsLine(def),
+			TextSize = 9,
+			TextColor3 = Theme.Color.Teal,
+			Position = UDim2.fromOffset(12, 54),
+			Size = UDim2.new(1, -120, 0, 14),
+			TextTruncate = Enum.TextTruncate.AtEnd,
+		})
+
+		if here then
+			progressBar(row, "Sites surveyed", progress.surveyed or 0, progress.sitesTotal or 0, Theme.Color.Teal, 74)
+			progressBar(row, "Relics found", progress.found or 0, progress.poolSize or 0, Theme.Color.Amber, 100)
+			progressBar(row, "Family sets", progress.setsCompleted or 0, progress.setsTotal or 0, Theme.Color.Success, 126)
+			local returnButton = UIBuild.button(row, "Return to the outpost", {
+				style = "teal",
+				size = UDim2.new(1, -24, 0, 40),
+				position = UDim2.fromOffset(12, 158),
+				height = 40,
 				textSize = 11,
 			})
-			travel.Activated:Connect(function()
-				appRef.request("Travel", { regionId = id })
+			returnButton.Activated:Connect(function()
+				appRef.request("ReturnToOutpost")
 				appRef.closePanel()
 			end)
+		else
+			if not unlocked then
+				UIBuild.text({
+					Parent = row,
+					Text = "Requires: " .. requirementLine(def),
+					TextSize = 9,
+					TextColor3 = Theme.Color.Warning,
+					Position = UDim2.fromOffset(12, 72),
+					Size = UDim2.new(1, -140, 0, 26),
+					TextWrapped = true,
+					TextYAlignment = Enum.TextYAlignment.Top,
+				})
+				UIBuild.text({
+					Parent = row,
+					Text = def.blurb,
+					TextSize = 9,
+					TextColor3 = Theme.Color.TextDim,
+					Position = UDim2.fromOffset(12, 100),
+					Size = UDim2.new(1, -140, 0, 22),
+					TextWrapped = true,
+				})
+				local unlockButton = UIBuild.button(row, "Unlock", {
+					style = "primary",
+					size = UDim2.new(1, -24, 0, 36),
+					position = UDim2.fromOffset(12, 124),
+					height = 36,
+					textSize = 11,
+				})
+				unlockButton.Activated:Connect(function()
+					appRef.request("UnlockRegion", { regionId = id })
+				end)
+			else
+				local travel = UIBuild.button(row, "Travel", {
+					style = "primary",
+					size = UDim2.new(1, -24, 0, 38),
+					position = UDim2.fromOffset(12, 108),
+					height = 38,
+					textSize = 11,
+				})
+				travel.Activated:Connect(function()
+					appRef.request("Travel", { regionId = id })
+					appRef.closePanel()
+				end)
+			end
 		end
 	end
 
-	section(body, "Published relic odds in Meadowlands", "Base chances before your luck bonus. Luck shifts weight toward higher tiers.")
+	section(body, "Published odds in " .. region.name, "Base chances before your luck bonus. Deeper regions weight the rarer tiers.")
 	local total = Regions.weightTotal(region.rarityWeights)
 	for _, rarityId in ipairs(Rarities.order) do
 		local weight = region.rarityWeights and region.rarityWeights[rarityId]

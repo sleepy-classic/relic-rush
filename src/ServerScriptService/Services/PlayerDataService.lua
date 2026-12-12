@@ -6,9 +6,13 @@ local Players = game:GetService("Players")
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Balance = require(ReplicatedStorage.Config.Balance)
+local Regions = require(ReplicatedStorage.Config.Regions)
 local Equipment = require(ReplicatedStorage.Config.Equipment)
 local Outpost = require(ReplicatedStorage.Config.Outpost)
 local Stats = require(ReplicatedStorage.Shared.Stats)
+local Weather = require(ReplicatedStorage.Shared.Weather)
+local Coolant = require(ReplicatedStorage.Shared.Coolant)
+local RegionProgress = require(ReplicatedStorage.Shared.RegionProgress)
 local Signal = require(ReplicatedStorage.Shared.Signal)
 local Net = require(ReplicatedStorage.Shared.Net)
 local WorldState = require(script.Parent.Parent.World.WorldState)
@@ -71,6 +75,10 @@ local function newProfile()
 		prestige = { count = 0, tokens = 0 },
 		battery = Balance.BaseStats.batteryMax,
 		batteryAt = stamp,
+		coolant = Balance.Coolant.max,
+		coolantAt = stamp,
+		regionProgress = {},
+		shortcuts = {},
 		created = stamp,
 		lastSeen = stamp,
 	}
@@ -146,8 +154,26 @@ local function migrate(data)
 			data.stats[key] = value
 		end
 	end
-	if data.region ~= "meadowlands" then
-		-- Only built regions can be the active region in this milestone.
+	if type(data.regionProgress) ~= "table" then
+		data.regionProgress = {}
+	end
+	if type(data.shortcuts) ~= "table" then
+		data.shortcuts = {}
+	end
+	data.coolant = math.clamp(tonumber(data.coolant) or Balance.Coolant.max, 0, Balance.Coolant.max)
+	data.coolantAt = tonumber(data.coolantAt) or now()
+	if type(data.regions) ~= "table" then
+		data.regions = { meadowlands = true }
+	end
+	data.regions.meadowlands = true
+	for regionId in pairs(data.regions) do
+		local def = Regions.get(regionId)
+		if not def or not def.available then
+			data.regions[regionId] = nil
+		end
+	end
+	local activeDef = Regions.get(data.region)
+	if not activeDef or not activeDef.available or data.regions[data.region] ~= true then
 		data.region = "meadowlands"
 	end
 	data.cash = math.max(0, math.floor(tonumber(data.cash) or 0))
@@ -332,7 +358,16 @@ function PlayerData.BuildState(player)
 		prestige = data.prestige,
 		derived = stats,
 		battery = math.floor(math.min(stats.batteryMax, data.battery or stats.batteryMax) + 0.5),
-		sites = WorldState.ClientSites(data),
+		coolant = math.floor(Coolant.apply(data, data.region, stats.flags.heatGear, now()) + 0.5),
+		coolantMax = Balance.Coolant.max,
+		weather = Weather.forRegion(data.region, now()),
+		regionProgress = RegionProgress.forRegion(data, data.region, WorldState.countSites(data.region), #(WorldState.listByRegion[data.region] or {})),
+		shortcuts = data.shortcuts or {},
+		regionMeta = {
+			deepRequires = (Regions.get(data.region) and Regions.get(data.region).deep and Regions.get(data.region).deep.equipment) or nil,
+			shortcutNeeds = (Regions.get(data.region) and Regions.get(data.region).shortcut and Regions.get(data.region).shortcut.discoveriesNeeded) or nil,
+		},
+		sites = WorldState.ClientSites(data, stats),
 		serverTime = now(),
 	}
 end
@@ -384,7 +419,8 @@ function PlayerData.SpendCash(player, amount)
 end
 
 function PlayerData.SpawnPosition(data)
-	return Vector3.new(0, 8, 12)
+	local def = Regions.get((data and data.region) or "meadowlands") or Regions.get("meadowlands")
+	return Regions.spawnWorld(def)
 end
 
 function PlayerData.Teleport(player, position)

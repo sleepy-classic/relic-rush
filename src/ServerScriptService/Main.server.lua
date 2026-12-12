@@ -25,8 +25,11 @@ local Events = require(Services.EventService)
 local Leaderboard = require(Services.LeaderboardService)
 
 local MeadowlandsBuilder = require(World.MeadowlandsBuilder)
+local RegionBuilder = require(World.RegionBuilder)
+local TravelHub = require(World.TravelHub)
 local OutpostBuilder = require(World.OutpostBuilder)
 local WorldState = require(World.WorldState)
+local GravityService = require(Services.GravityService)
 
 local Net = require(ReplicatedStorage.Shared.Net)
 
@@ -89,6 +92,9 @@ local ACTIONS = {
 	end,
 	UnlockZone = function(player, payload)
 		return Region.Handle(player, "UnlockZone", payload)
+	end,
+	UnlockRegion = function(player, payload)
+		return Region.Handle(player, "UnlockRegion", payload)
 	end,
 	ReturnToOutpost = function(player, payload)
 		return Region.Handle(player, "ReturnToOutpost", payload)
@@ -163,6 +169,19 @@ MeadowlandsBuilder.SetTalkHandler(function(player, payload)
 end)
 MeadowlandsBuilder.Build()
 
+-- World expansion: five more regions, the transport pad hub and the low
+-- gravity pockets in Astral Crater.
+WorldState.onShortcut = RegionBuilder.OpenShortcut
+RegionBuilder.SetReturnHandler(function(player)
+	Region.Handle(player, "ReturnToOutpost", {})
+end)
+TravelHub.SetHandler(function(player, regionId)
+	Region.Handle(player, "Travel", { regionId = regionId })
+end)
+RegionBuilder.BuildAll()
+TravelHub.Build()
+GravityService.Start()
+
 -- Services. PlayerData last: it starts sessions and fires Ready.
 Tutorial.Start()
 Extraction.Start()
@@ -183,4 +202,4 @@ task.spawn(function()
 	end
 end)
 
-print("[RelicRush] server ready: Meadowlands built, 14 services online.")
+print("[RelicRush] server ready: six regions built, 15 services online.")

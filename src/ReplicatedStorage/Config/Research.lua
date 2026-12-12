@@ -6,6 +6,7 @@ Research.order = {
 	"survey_1", "survey_2", "survey_3", "survey_4",
 	"extract_1", "extract_2", "extract_3", "extract_4",
 	"field_1", "archive_1", "archive_2", "archive_3", "archive_4", "archive_5",
+	"region_dustfall", "region_frostline", "region_overgrown", "region_voltic", "region_astral",
 }
 
 Research.branches = {
@@ -13,6 +14,7 @@ Research.branches = {
 	{ id = "extract", name = "Extraction" },
 	{ id = "field", name = "Fieldcraft" },
 	{ id = "archive", name = "Archives" },
+	{ id = "regions", name = "Expedition Routes" },
 }
 
 Research.defs = {
@@ -63,6 +65,27 @@ Research.defs = {
 		mods = { luck = 0.06 }, flags = { fullOddsTable = true },
 		desc = "Exact per-site odds in the catalogue. +6% luck.",
 		requires = { "archive_4" } },
+
+	region_dustfall = { id = "region_dustfall", name = "Dustfall Route", branch = "regions", cost = 250,
+		mods = {}, reveals = "desert",
+		desc = "Chart the dune road. Reveals Dustfall Desert and makes its gate usable.",
+		requires = { "archive_1" } },
+	region_frostline = { id = "region_frostline", name = "Frostline Route", branch = "regions", cost = 450,
+		mods = {}, reveals = "frostline",
+		desc = "Mark the snow passes. Reveals Frostline.",
+		requires = { "region_dustfall" } },
+	region_overgrown = { id = "region_overgrown", name = "Overgrown Route", branch = "regions", cost = 800,
+		mods = {}, reveals = "overgrown",
+		desc = "Trace the temple roads. Reveals Overgrown Ruins.",
+		requires = { "region_frostline" } },
+	region_voltic = { id = "region_voltic", name = "Voltic Route", branch = "regions", cost = 1400,
+		mods = {}, reveals = "voltic",
+		desc = "Map the geothermal shelf. Reveals Voltic Basin.",
+		requires = { "region_overgrown" } },
+	region_astral = { id = "region_astral", name = "Astral Route", branch = "regions", cost = 2400,
+		mods = {}, reveals = "astral",
+		desc = "Plot the crater approach. Reveals Astral Crater.",
+		requires = { "region_voltic", "archive_4" } },
 }
 
 Research.count = #Research.order

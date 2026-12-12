@@ -24,6 +24,10 @@ MODULES = [
     ("Shared", "Valuation"),
     ("Shared", "RelicRoll"),
     ("Shared", "Stats"),
+    ("Shared", "RegionPlanner"),
+    ("Shared", "Weather"),
+    ("Shared", "Coolant"),
+    ("Shared", "RegionProgress"),
 ]
 
 HEADER = r"""--!nocheck
@@ -100,9 +104,13 @@ local Balance = ROOT.Config.Balance
 local Valuation = ROOT.Shared.Valuation
 local RelicRoll = ROOT.Shared.RelicRoll
 local Stats = ROOT.Shared.Stats
+local RegionPlanner = ROOT.Shared.RegionPlanner
+local Weather = ROOT.Shared.Weather
+local Coolant = ROOT.Shared.Coolant
+local RegionProgress = ROOT.Shared.RegionProgress
 
-check(Relics.count == 96, "catalogue has 96 relics, got " .. Relics.count)
-check(Relics.count >= 80, "catalogue meets the 80 relic minimum")
+check(Relics.count >= 96, "catalogue has 96+ relics, got " .. Relics.count)
+check(Relics.count >= 130, "world expansion adds regional relics, got " .. Relics.count)
 
 local familyCounts = {}
 local rarityCounts = {}
@@ -132,7 +140,7 @@ end
 check(#Families.order == 8, "eight relic families")
 check(#Rarities.order == 8, "eight rarity tiers")
 for _, family in ipairs(Families.order) do
-	check(familyCounts[family] == 12, "12 relics in family " .. family .. " (got " .. tostring(familyCounts[family]) .. ")")
+	check(familyCounts[family] >= 12, "12+ relics in family " .. family .. " (got " .. tostring(familyCounts[family]) .. ")")
 end
 for _, rarity in ipairs(Rarities.order) do
 	check((rarityCounts[rarity] or 0) >= 1, "at least one relic of rarity " .. rarity)
@@ -170,20 +178,117 @@ check(meadow ~= nil and meadow.available == true, "Meadowlands is playable")
 check(meadow.zones and meadow.zones.fields and meadow.zones.creek, "Meadowlands has two zones")
 local regionWeightSum = Regions.weightTotal(meadow.rarityWeights)
 almost(regionWeightSum, 10000, 0.001, "Meadowlands rarity weights sum to 10000")
-local unavailable = 0
 for _, id in ipairs(Regions.order) do
 	local def = Regions.get(id)
-	if id ~= "meadowlands" then
-		if def.available == false and def.note then
-			unavailable = unavailable + 1
+	check(def.available == true, "region " .. id .. " is playable")
+	check(def.palette and def.palette.base and def.palette.accent and def.palette.glow, "palette on " .. id)
+	check(def.ground and def.ground.material ~= nil, "ground material on " .. id)
+	check(type(def.knownFor) == "string" and #def.knownFor > 10, "known-for line on " .. id)
+	almost(Regions.weightTotal(def.rarityWeights), 10000, 0.001, id .. " odds sum to 10000")
+
+	-- Every region has a valid pool: enough relics, several families and a
+	-- candidate for every published tier at every site type it uses.
+	local pool = Relics.byRegion[id] or {}
+	check(#pool >= 10, id .. " has a 10+ relic pool, got " .. #pool)
+	local familySet = {}
+	for _, relic in ipairs(pool) do
+		familySet[relic.family] = true
+	end
+	local familyTotal = 0
+	for _ in pairs(familySet) do
+		familyTotal = familyTotal + 1
+	end
+	check(familyTotal >= 6, id .. " pool covers 6+ families, got " .. familyTotal)
+	for _, rarityId in ipairs(Rarities.order) do
+		if (def.rarityWeights or {})[rarityId] then
+			for _, entry in ipairs(def.siteMix or {}) do
+				check(Relics.candidates(id, entry.type, rarityId) ~= nil, string.format("%s pool resolves %s at %s", id, rarityId, entry.type))
+			end
 		end
 	end
 end
-check(unavailable == 5, "five future regions are marked unavailable with a note")
+
+-- Rarer tiers grow with depth.
+local previousShare = 0
+for _, id in ipairs({ "meadowlands", "desert", "frostline", "overgrown", "voltic", "astral" }) do
+	local def = Regions.get(id)
+	local total = Regions.weightTotal(def.rarityWeights)
+	local high = 0
+	for tier, weight in pairs(def.rarityWeights) do
+		local rarityDef = Rarities.defs[tier]
+		if rarityDef and rarityDef.tier >= 4 then
+			high = high + weight
+		end
+	end
+	local share = high / total
+	check(share >= previousShare, id .. " weights rarer tiers more than the region before it")
+	previousShare = share
+end
+
+-- Region geometry: sites on walkable ground, gates reachable from spawn.
+for _, id in ipairs({ "desert", "frostline", "overgrown", "voltic", "astral" }) do
+	local def = Regions.get(id)
+	check(def.spawn ~= nil and def.gate ~= nil, id .. " has a spawn pad and a travel gate")
+	check(#(def.landmarks or {}) >= 4, id .. " has 4+ landmarks, got " .. #(def.landmarks or {}))
+	check(def.unlock and def.unlock.cash > 0 and def.unlock.equipment and def.unlock.research, id .. " has cash, gear and research unlock")
+	local plan = RegionPlanner.plan(def)
+	local problems = RegionPlanner.validate(def, plan)
+	check(#problems == 0, id .. " plan problems: " .. table.concat(problems, "; "))
+	check(#plan >= 18, id .. " plans 18+ sites, got " .. #plan)
+	local seenIds = {}
+	for _, site in ipairs(plan) do
+		check(seenIds[site.id] == nil, id .. " site id is unique: " .. site.id)
+		seenIds[site.id] = true
+		check(SiteTypes.defs[site.type] ~= nil, id .. " site type is valid: " .. site.type)
+	end
+	if def.deep then
+		local deepCount = 0
+		for _, site in ipairs(plan) do
+			if site.deep then
+				deepCount = deepCount + 1
+				check(site.requires == def.deep.equipment, id .. " deep site asks for the right gear")
+			end
+		end
+		check(deepCount == def.deep.count, id .. " deep site count matches, got " .. deepCount)
+	end
+end
+
+-- Heavy relics, transport gear and hazard gear.
+local heavyCount = 0
+local heavyRegions = {}
+for _, relic in ipairs(Relics.list) do
+	if relic.heavy then
+		heavyCount = heavyCount + 1
+		for _, region in ipairs(relic.regions) do
+			heavyRegions[region] = true
+		end
+	end
+end
+check(heavyCount == 5, "five heavy relics, got " .. heavyCount)
+for _, id in ipairs({ "desert", "frostline", "overgrown", "voltic", "astral" }) do
+	check(heavyRegions[id] == true, "heavy relic in " .. id)
+end
+check(Relics.isHeavy("crater_anchor_stone"), "heavy flag reads back")
+check(not Relics.isHeavy("quartz_point"), "normal relics are not heavy")
+local sling = Equipment.get("heavy_sling")
+check(sling and sling.flags and sling.flags.heavyCarry, "Heavy Sling allows heavy carry")
+check(Equipment.get("cargo_frame") and Equipment.get("cargo_frame").mods.carry >= 4, "Cargo Frame adds carry slots")
+
+-- Research reveals every region exactly once.
+for _, regionId in ipairs({ "desert", "frostline", "overgrown", "voltic", "astral" }) do
+	local revealed = 0
+	for _, nodeId in ipairs(Research.order) do
+		local node = Research.get(nodeId)
+		if node.reveals == regionId then
+			revealed = revealed + 1
+		end
+	end
+	check(revealed == 1, regionId .. " is revealed by one research node, got " .. revealed)
+end
 
 -- Equipment ----------------------------------------------------------------
-check(#Equipment.order == 30, "30 equipment upgrades, got " .. #Equipment.order)
-check(#Equipment.lines == 5, "five equipment lines")
+check(#Equipment.order == 36, "36 equipment upgrades, got " .. #Equipment.order)
+check(#Equipment.lines == 7, "seven equipment lines, got " .. #Equipment.lines)
 local tierMax = {}
 local lineCounts = {}
 for _, id in ipairs(Equipment.order) do
@@ -195,7 +300,9 @@ for _, id in ipairs(Equipment.order) do
 	if def.requires then
 		local previous = Equipment.get(def.requires)
 		check(previous ~= nil, "prerequisite exists for " .. id)
-		check(previous and previous.tier < def.tier, "prerequisite is a lower tier for " .. id)
+		if previous and previous.line == def.line then
+			check(previous.tier < def.tier, "prerequisite is a lower tier for " .. id)
+		end
 	end
 	if def.requiresResearch then
 		check(Research.get(def.requiresResearch) ~= nil, "research gate exists for " .. id)
@@ -207,11 +314,11 @@ for _, id in ipairs(Equipment.order) do
 	check(type(def.blurb) == "string" and #def.blurb > 8, "plain benefit text for " .. id)
 end
 for _, line in ipairs(Equipment.lines) do
-	check((lineCounts[line.id] or 0) >= 6, "line " .. line.id .. " has 6+ upgrades")
+	check((lineCounts[line.id] or 0) >= 3, "line " .. line.id .. " has 3+ upgrades")
 end
 
 -- Research -----------------------------------------------------------------
-check(#Research.order == 14, "14 research nodes")
+check(#Research.order == 19, "19 research nodes, got " .. #Research.order)
 local branchUse = {}
 for _, id in ipairs(Research.order) do
 	local node = Research.get(id)
@@ -232,7 +339,7 @@ for _, branch in ipairs(Research.branches) do
 end
 
 -- Contracts ----------------------------------------------------------------
-check(#Contracts.templates == 8, "eight contract templates")
+check(#Contracts.templates >= 8, "eight+ contract templates, got " .. #Contracts.templates)
 check(Contracts.maxActive == 3, "three active contract slots")
 local kinds = { survey = true, sell = true, family = true, region = true, quality = true, rarity = true, site = true }
 for _, template in ipairs(Contracts.templates) do
@@ -246,10 +353,51 @@ for _, template in ipairs(Contracts.templates) do
 		check(Regions.defs[template.filter.region] ~= nil, "region filter on " .. template.id)
 	elseif template.kind == "site" then
 		check(SiteTypes.defs[template.filter.siteType] ~= nil, "site filter on " .. template.id)
-	elseif template.kind == "rarity" then
-		check(template.filter.rarityTier >= 1, "rarity filter on " .. template.id)
+			elseif template.kind == "rarity" then
+			check(template.filter.rarityTier >= 1, "rarity filter on " .. template.id)
+		end
+	if template.region then
+		check(Regions.defs[template.region] ~= nil, "region filter on " .. template.id)
 	end
 end
+for _, regionId in ipairs({ "desert", "frostline", "overgrown", "voltic", "astral" }) do
+	local count = 0
+	for _, template in ipairs(Contracts.templates) do
+		if template.region == regionId then
+			count = count + 1
+		end
+	end
+	check(count >= 3, regionId .. " has 3+ regional contracts, got " .. count)
+end
+
+-- Weather, coolant and region progress --------------------------------------
+local stormActive, stormLeft = Weather.sandstorm(10)
+check(stormActive == true and stormLeft > 0, "sandstorm is active early in the cycle")
+local stormIdle = Weather.sandstorm(Balance.Weather.sandstormCycle - 1)
+check(stormIdle == false, "sandstorm is off before the next start")
+check(Weather.forRegion("meadowlands", 10) == nil, "no weather outside the desert")
+local storm = Weather.forRegion("desert", 10)
+check(storm and storm.active and storm.rangeMultiplier < 1, "sandstorm cuts scan range")
+check(Coolant.rate("meadowlands", false) > 0, "coolant refills outside the basin")
+check(Coolant.advance(100, "voltic", false, 10) < 100, "heat drains coolant")
+check(Coolant.advance(100, "voltic", true, 10) > Coolant.advance(100, "voltic", false, 10), "heat gear slows the drain")
+check(Coolant.isEmpty(0), "zero coolant reads empty")
+check(Coolant.advance(0, "meadowlands", false, 5) > 0, "coolant refills with time")
+local fakeProgress = { discovered = { sunscorch_astrolabe = {} }, regionProgress = { desert = { surveyed = { des_01 = true } } } }
+local desertProgress = RegionProgress.forRegion(fakeProgress, "desert", 20, 20)
+check(desertProgress.surveyed == 1 and desertProgress.found == 1, "region progress counts surveys and finds")
+check(desertProgress.setsTotal >= 4, "region progress counts family sets, got " .. desertProgress.setsTotal)
+check(#desertProgress.families == desertProgress.setsTotal, "every family set is listed")
+local fakeComplete = { discovered = {}, regionProgress = {} }
+for _, relic in ipairs(Relics.byRegion.desert or {}) do
+	if relic.family == "instrument" then
+		fakeComplete.discovered[relic.id] = {}
+	end
+end
+local completeSets = RegionProgress.forRegion(fakeComplete, "desert", 20, 20)
+check(completeSets.setsCompleted >= 1, "a full family completes a set")
+local emptyProgress = RegionProgress.forRegion({ discovered = {}, regionProgress = {} }, "astral", 20, 20)
+check(emptyProgress.found == 0 and emptyProgress.surveyed == 0, "empty region progress reads zero")
 
 -- Outpost ------------------------------------------------------------------
 check(#Outpost.order == 8, "eight outpost stations")

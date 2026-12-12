@@ -34,11 +34,24 @@ local function fillOffers(data, force)
 			active[id] = true
 		end
 	end
+	-- Regional contracts come first so the board matches the region visited.
 	local pool = {}
+	local localPool = {}
 	for _, template in ipairs(Contracts.templates) do
 		if not active[template.id] then
-			table.insert(pool, template.id)
+			if template.region == data.region then
+				table.insert(localPool, template.id)
+			else
+				table.insert(pool, template.id)
+			end
 		end
+	end
+	for index = #localPool, 2, -1 do
+		local other = random:NextInteger(1, index)
+		localPool[index], localPool[other] = localPool[other], localPool[index]
+	end
+	for _, id in ipairs(localPool) do
+		table.insert(pool, 1, id)
 	end
 	while #offers < Balance.Contracts.offers and #pool > 0 do
 		local index = random:NextInteger(1, #pool)
@@ -156,6 +169,9 @@ function ContractService.claim(player, payload)
 end
 
 local function matches(template, event, data)
+	if template.region and event.region and event.region ~= template.region then
+		return false
+	end
 	if template.kind == "survey" then
 		return event.kind == "survey"
 	elseif template.kind == "sell" then

@@ -9,6 +9,8 @@ local Balance = require(ReplicatedStorage.Config.Balance)
 local Rarities = require(ReplicatedStorage.DataDefinitions.Rarities)
 local SiteTypes = require(ReplicatedStorage.DataDefinitions.SiteTypes)
 local Stats = require(ReplicatedStorage.Shared.Stats)
+local Weather = require(ReplicatedStorage.Shared.Weather)
+local Coolant = require(ReplicatedStorage.Shared.Coolant)
 local Util = require(ReplicatedStorage.Shared.Util)
 local Valuation = require(ReplicatedStorage.Shared.Valuation)
 local Relics = require(ReplicatedStorage.DataDefinitions.Relics)
@@ -77,6 +79,16 @@ local function start(player, payload)
 	end
 	if not WorldState.ZoneUnlocked(data, site.zone) then
 		return { ok = false, error = "That zone is locked." }
+	end
+	local earlyStats = Stats.compute(data)
+	if not WorldState.canUseSite(earlyStats, site) then
+		return { ok = false, error = string.format("This site needs %s.", WorldState.siteRequirementName(site) or "special gear") }
+	end
+	if data.region == "voltic" then
+		local coolant = Coolant.apply(data, data.region, earlyStats.flags.heatGear, os.time())
+		if Coolant.isEmpty(coolant) then
+			return { ok = false, error = "Coolant empty. Step out of the basin and let it refill." }
+		end
 	end
 	if site.claimedBy ~= player.UserId or site.claimExpiry < os.time() then
 		return { ok = false, error = "Scan the site first to lock a signal." }
@@ -236,17 +248,38 @@ local function finish(player)
 		return { ok = false, error = "Backpack full. Sell, research or display a relic first." }
 	end
 
-	-- Server-side luck is applied to the rarity roll.
+	-- Server-side luck is applied to the rarity roll. A sandstorm adds a little.
+	local weather = Weather.forRegion(data.region, os.time())
 	local dataForRoll = {
 		region = data.region,
-		derivedLuck = stats.luck,
+		derivedLuck = stats.luck + (weather and weather.luckBonus or 0),
 	}
 	local stabilityBonus = (session.stability - 70) * 0.35
 	local record, def, siteDef = RelicService.generate(dataForRoll, site, session.bonus, stabilityBonus)
+
+	-- Heavy relics stay in the ground without the Heavy Sling. Nothing is lost:
+	-- the site is still yours until the claim runs out.
+	if Relics.isHeavy(def.id) and not (stats.flags and stats.flags.heavyCarry) then
+		clear(player)
+		PlayerData.PushState(player)
+		return { ok = false, error = string.format("%s is too heavy to lift. The Heavy Sling brings it back.", def.name) }
+	end
+
 	RelicService.addToInventory(data, record)
 	RelicService.recordDiscovery(data, def, record)
 
 	data.stats.extractions = data.stats.extractions + 1
+	data.regionProgress = data.regionProgress or {}
+	local progress = data.regionProgress[data.region]
+	if not progress then
+		progress = { surveyed = {}, finds = 0 }
+		data.regionProgress[data.region] = progress
+	end
+	progress.finds = (progress.finds or 0) + 1
+	if data.region == "voltic" then
+		data.coolant = Coolant.spend(data.coolant, Balance.Coolant.extractionCost)
+		data.coolantAt = os.time()
+	end
 	data.stats.bestQuality = math.max(data.stats.bestQuality or 0, record.quality)
 	local tier = Rarities.defs[record.rarity] and Rarities.defs[record.rarity].tier or 1
 	data.stats.bestTier = math.max(data.stats.bestTier or 0, tier)

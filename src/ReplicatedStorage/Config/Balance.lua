@@ -6,7 +6,7 @@ local Balance = {}
 
 Balance.StartingCash = 250
 Balance.StartingResearch = 0
-Balance.ProfileVersion = 2
+Balance.ProfileVersion = 3
 
 -- Stat breakdown. Every upgrade, research node and outpost station adds to
 -- these numbers; nothing is multiplied except the two explicit multipliers.
@@ -25,6 +25,7 @@ Balance.BaseStats = {
 	sellMult = 1,
 	researchMult = 1,
 	museumSlots = 3,
+	travelCooldown = 6, -- seconds between region travels before transport gear
 }
 
 Balance.Scan = {
@@ -74,7 +75,33 @@ Balance.Contracts = {
 }
 
 Balance.Regions = {
-	travelCooldown = 2,
+	travelCooldown = 6, -- pads recharge; Route Chart cuts this to 1.5s
+	fastTravelCooldown = 1.5,
+	unlockCooldown = 1.5,
+}
+
+-- Voltic heat hazard. Coolant drains in the basin and refills everywhere else.
+Balance.Coolant = {
+	max = 100,
+	drainPerSecond = 2.2,
+	drainWithGear = 0.35,
+	regenPerSecond = 8,
+	scanCost = 3,
+	extractionCost = 5,
+	warnBelow = 25,
+}
+
+-- Regional weather. Sandstorm is the Dustfall region rule, not a global event.
+Balance.Weather = {
+	sandstormCycle = 480, -- seconds between storm starts
+	sandstormDuration = 150,
+	scanRangeMultiplier = 0.55,
+	batteryMultiplier = 1.5,
+	luckBonus = 0.04,
+}
+
+Balance.RegionProgress = {
+	setMinimum = 2, -- a family set needs at least this many regional relics
 }
 
 Balance.Save = {

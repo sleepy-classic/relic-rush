@@ -10,6 +10,8 @@ Equipment.lines = {
 	{ id = "support", name = "Support Gear", hint = "Carry more and stay out longer." },
 	{ id = "module", name = "Research Modules", hint = "Unlocked by research projects." },
 	{ id = "gear", name = "Outpost Gear", hint = "Built from outpost stations." },
+	{ id = "transport", name = "Transport", hint = "Travel faster, carry more, lift heavy finds." },
+	{ id = "hazard", name = "Hazard Gear", hint = "Survive the cold, the heat and the deep signals." },
 }
 
 Equipment.order = {
@@ -18,6 +20,8 @@ Equipment.order = {
 	"field_backpack", "reinforced_storage", "portable_generator", "survey_drone", "recovery_cart", "transport_vehicle",
 	"signal_booster", "thermal_visor", "survey_toolkit", "core_sampler", "containment_case", "target_analyzer",
 	"workshop_bench", "power_relay", "vault_expansion", "lab_refit", "museum_lighting", "transport_lift",
+	"route_chart", "cargo_frame", "heavy_sling",
+	"thermal_field_suit", "heat_shield_rig", "anomaly_lens",
 }
 
 Equipment.defs = {
@@ -116,6 +120,28 @@ Equipment.defs = {
 	transport_lift = { id = "transport_lift", name = "Transport Lift", line = "gear", tier = 3, cost = 120000, currency = "cash",
 		requiresStation = { station = "transport_garage", level = 3 }, mods = { carry = 10, tolerance = 0.02 },
 		blurb = "Carry 10 more, steadier loads. Requires Transport Garage 3." },
+
+	-- Transport --------------------------------------------------------------
+	route_chart = { id = "route_chart", name = "Route Chart", line = "transport", tier = 1, cost = 25000, currency = "cash",
+		requires = "transport_vehicle", mods = { travelCooldown = -4.5 },
+		blurb = "Travel pads recharge in 1.5s instead of 6s." },
+	cargo_frame = { id = "cargo_frame", name = "Cargo Frame", line = "transport", tier = 2, cost = 65000, currency = "cash",
+		requires = "route_chart", mods = { carry = 6 },
+		blurb = "Six more carry slots on every trip." },
+	heavy_sling = { id = "heavy_sling", name = "Heavy Sling", line = "transport", tier = 3, cost = 160000, currency = "cash",
+		requires = "cargo_frame", mods = { carry = 4 }, flags = { heavyCarry = true },
+		blurb = "Lets you bring back heavy relics. Without it they stay in the ground." },
+
+	-- Hazard gear ------------------------------------------------------------
+	thermal_field_suit = { id = "thermal_field_suit", name = "Thermal Field Suit", line = "hazard", tier = 1, cost = 9000, currency = "cash",
+		requires = "reinforced_storage", mods = { conditionBonus = 3 }, flags = { coldGear = true },
+		blurb = "Opens the Far Cliffs sites in Frostline." },
+	heat_shield_rig = { id = "heat_shield_rig", name = "Heat Shield Rig", line = "hazard", tier = 2, cost = 48000, currency = "cash",
+		requires = "thermal_field_suit", mods = { conditionBonus = 3 }, flags = { heatGear = true },
+		blurb = "Cuts coolant drain in Voltic Basin to a trickle." },
+	anomaly_lens = { id = "anomaly_lens", name = "Anomaly Lens", line = "hazard", tier = 3, cost = 220000, currency = "cash",
+		requires = "quantum_array", mods = { scanRange = 30 }, flags = { deepScanner = true },
+		blurb = "Reads the Crater Core signals in Astral Crater." },
 }
 
 Equipment.count = #Equipment.order
@@ -132,6 +158,7 @@ Equipment.StatNames = {
 	batteryRegen = { name = "Recharge", suffix = "/s", good = 1 },
 	batteryCost = { name = "Scan cost", suffix = "", good = -1 },
 	carry = { name = "Carry", suffix = " relics", good = 1 },
+	travelCooldown = { name = "Travel recharge", suffix = "s", good = -1 },
 	qualityBonus = { name = "Quality", suffix = "", good = 1 },
 	conditionBonus = { name = "Condition", suffix = "", good = 1 },
 	tolerance = { name = "Window", suffix = "", good = 1, percent = true },
@@ -144,7 +171,7 @@ Equipment.StatNames = {
 
 Equipment.StatOrder = {
 	"scanRange", "scanCooldown", "batteryMax", "batteryRegen", "batteryCost", "carry",
-	"qualityBonus", "conditionBonus", "tolerance", "stabilityBonus", "luck", "sellMult", "researchMult", "museumSlots",
+	"qualityBonus", "conditionBonus", "tolerance", "stabilityBonus", "luck", "sellMult", "researchMult", "museumSlots", "travelCooldown",
 }
 
 function Equipment.formatMod(key, value)

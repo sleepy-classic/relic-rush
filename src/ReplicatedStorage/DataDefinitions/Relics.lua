@@ -118,6 +118,65 @@ local ROWS = {
 	{ "still_point", "Still Point", "anomaly", "legendary", 5400, 255, { "anomaly" }, { "meadowlands" }, "A point in space holding a single grain of sand." },
 	{ "hollow_hour", "Hollow Hour", "anomaly", "mythic", 14500, 700, { "anomaly" }, { "astral" }, "A glass hour with no sand and a full measure of time." },
 	{ "unnamed_signal", "Unnamed Signal", "anomaly", "exotic", 32000, 1650, { "anomaly" }, { "astral" }, "Not an object. A repeating pattern in a small stone." },
+
+	-- Dustfall Desert ---------------------------------------------------------
+	{ "sun_cracked_sundial", "Sun-Cracked Sundial", "instrument", "standard", 118, 9, { "structure", "surface" }, { "desert" }, "A palm-sized dial split by heat, its hour marks still sharp." },
+	{ "kiln_core_shard", "Kiln Core Shard", "machine", "rare", 640, 36, { "buried", "structure" }, { "desert" }, "A ceramic core from a buried kiln, glazed on one side." },
+	{ "canyon_route_strip", "Canyon Route Strip", "expedition", "unusual", 268, 18, { "cache", "surface" }, { "desert" }, "A waxed route strip naming three wells and one canyon." },
+	{ "dune_burial_idol", "Dune Burial Idol", "culture", "exceptional", 1720, 86, { "buried" }, { "desert" }, "A small painted figure buried facing east." },
+	{ "glassfield_prism", "Glassfield Prism", "crystal", "rare", 690, 39, { "surface", "crystal" }, { "desert" }, "Desert glass grown into a six-sided prism." },
+	{ "dust_signal_bead", "Dust Signal Bead", "anomaly", "unusual", 292, 20, { "anomaly", "buried" }, { "desert" }, "A bead that clicks when the wind drops." },
+	{ "starfall_iron_ball", "Starfall Iron Ball", "meteor", "legendary", 5300, 250, { "anomaly" }, { "desert" }, "A round iron fall, polished by sand for centuries." },
+	{ "sunscorch_astrolabe", "Sunscorch Astrolabe", "instrument", "legendary", 5800, 280, { "structure" }, { "desert" }, "A heavy brass astrolabe welded shut by heat." },
+
+	-- Frostline --------------------------------------------------------------
+	{ "snow_hut_key", "Snow Hut Key", "expedition", "standard", 96, 7, { "cache" }, { "frostline" }, "A flat key stamped with a hut number nobody kept." },
+	{ "ice_core_sample", "Ice Core Sample", "expedition", "rare", 700, 40, { "crystal", "buried" }, { "frostline" }, "A sealed core tube with clean yearly bands." },
+	{ "permafrost_beetle", "Permafrost Beetle", "fossil", "rare", 660, 37, { "fossil" }, { "frostline" }, "A beetle in permanent frost, legs folded." },
+	{ "rime_crystal_comb", "Rime Crystal Comb", "crystal", "unusual", 300, 20, { "crystal" }, { "frostline" }, "Thin ice crystals in a comb that does not melt." },
+	{ "hut_wall_gauge", "Hut Wall Gauge", "machine", "standard", 120, 9, { "structure" }, { "frostline" }, "A brass pressure gauge, needle bent at the peak." },
+	{ "frozen_lantern", "Frozen Lantern", "culture", "unusual", 280, 18, { "cache", "surface" }, { "frostline" }, "A lantern frozen mid-burn, flame a clear bubble." },
+	{ "frost_meteor_pebble", "Frost Meteor Pebble", "meteor", "standard", 115, 8, { "surface", "anomaly" }, { "frostline" }, "Iron grit with a crust of frost that never thaws." },
+	{ "glacier_bell", "Glacier Bell", "instrument", "legendary", 5600, 260, { "structure" }, { "frostline" }, "A bell the size of a barrel, silent and full of ice." },
+	{ "whiteout_signal", "Whiteout Signal", "anomaly", "exotic", 31500, 1600, { "anomaly" }, { "frostline" }, "A recorded tone that only plays in blowing snow." },
+
+	-- Overgrown Ruins --------------------------------------------------------
+	{ "stone_hinge", "Stone Hinge", "machine", "standard", 110, 8, { "structure" }, { "overgrown" }, "A hinge cut from stone, still pivoting on a pin." },
+	{ "vine_lashed_gear", "Vine-Lashed Gear", "machine", "unusual", 300, 20, { "structure", "buried" }, { "overgrown" }, "A gear bound in vine that keeps its teeth clean." },
+	{ "moss_seal", "Moss Seal", "culture", "rare", 700, 40, { "buried", "structure" }, { "overgrown" }, "A stamp seal with a leaf pattern in the handle." },
+	{ "canopy_survey_flag", "Canopy Survey Flag", "expedition", "standard", 105, 7, { "surface" }, { "overgrown" }, "A survey flag on a pole, cloth gone, pole straight." },
+	{ "root_bound_mask", "Root-Bound Mask", "culture", "exceptional", 1900, 96, { "structure" }, { "overgrown" }, "A wooden mask with roots grown through the eye holes." },
+	{ "leaf_fossil_plate", "Leaf Fossil Plate", "fossil", "unusual", 290, 19, { "fossil" }, { "overgrown" }, "A leaf printed in pale stone, veins intact." },
+	{ "crystal_root_cluster", "Crystal Root Cluster", "crystal", "rare", 720, 41, { "crystal" }, { "overgrown" }, "Crystal grown along a root, one shape inside the other." },
+	{ "temple_dust_lens", "Temple Dust Lens", "anomaly", "exceptional", 2000, 100, { "anomaly" }, { "overgrown" }, "A lens of settled dust that holds a shadow in place." },
+	{ "meteor_garden_stone", "Meteor Garden Stone", "meteor", "unusual", 310, 21, { "surface", "anomaly" }, { "overgrown" }, "A meteor fragment set into a temple garden border." },
+	{ "green_resonance_chime", "Green Resonance Chime", "instrument", "exotic", 33000, 1700, { "structure", "anomaly" }, { "overgrown" }, "A chime that answers a question with the same note twice." },
+	{ "vine_heart", "Heart of the Vine", "culture", "mythic", 13200, 660, { "buried", "structure" }, { "overgrown" }, "A woven knot older than the temple walls around it." },
+	{ "temple_counterweight", "Temple Counterweight", "machine", "legendary", 5500, 255, { "structure" }, { "overgrown" }, "A carved counterweight that once lifted a temple door." },
+
+	-- Voltic Basin -----------------------------------------------------------
+	{ "caldera_pin", "Caldera Pin", "instrument", "standard", 120, 9, { "structure", "surface" }, { "voltic" }, "A survey pin bent by heat, tip still bright." },
+	{ "cooled_lava_tile", "Cooled Lava Tile", "culture", "standard", 125, 9, { "surface" }, { "voltic" }, "A floor tile cast from cooled lava with a handprint." },
+	{ "ember_lattice_shard", "Ember Lattice Shard", "crystal", "exceptional", 2050, 105, { "crystal" }, { "voltic" }, "A crystal lattice that glows from inside when shaken." },
+	{ "basalt_tear", "Basalt Tear", "meteor", "rare", 720, 41, { "anomaly", "buried" }, { "voltic" }, "A glassy tear of basalt with a metal core." },
+	{ "drill_core_sample", "Drill Core Sample", "machine", "unusual", 320, 21, { "buried" }, { "voltic" }, "A rock core in a steel sleeve, still warm." },
+	{ "kiln_fossil", "Kiln Fossil", "fossil", "rare", 730, 42, { "fossil" }, { "voltic" }, "A shell fossil baked into ceramic by old heat." },
+	{ "heat_shield_plate", "Heat Shield Plate", "expedition", "exceptional", 2100, 108, { "cache", "structure" }, { "voltic" }, "A cracked shield plate from a geothermal suit." },
+	{ "vent_signal_core", "Vent Signal Core", "anomaly", "exotic", 34000, 1750, { "anomaly" }, { "voltic" }, "A core that hums in time with the nearest vent." },
+	{ "ash_glass_core", "Ash Glass Core", "crystal", "unknown", 38000, 2000, { "crystal", "anomaly" }, { "voltic" }, "A glass core with no inside and no outside." },
+	{ "geothermal_flywheel", "Geothermal Flywheel", "machine", "legendary", 6000, 280, { "structure" }, { "voltic" }, "A flywheel that turns on heat alone, slowly." },
+
+	-- Astral Crater ----------------------------------------------------------
+	{ "crater_pebble", "Crater Pebble", "meteor", "standard", 130, 10, { "surface", "anomaly" }, { "astral" }, "A small pebble that falls upward when dropped." },
+	{ "dust_veil_mask", "Dust Veil Mask", "culture", "unusual", 340, 23, { "surface", "cache" }, { "astral" }, "A mask that holds a thin veil of dust in front of the face." },
+	{ "low_gravity_prism", "Low-Gravity Prism", "crystal", "unusual", 330, 22, { "crystal" }, { "astral" }, "A prism that floats a finger's width above any surface." },
+	{ "void_survey_flag", "Void Survey Flag", "culture", "rare", 780, 44, { "surface", "structure" }, { "astral" }, "A survey marker planted by a team that never filed a report." },
+	{ "fallen_beacon_lens", "Fallen Beacon Lens", "expedition", "rare", 760, 43, { "cache", "structure" }, { "astral" }, "A beacon lens that shows the sky brighter than it is." },
+	{ "gravity_core_sample", "Gravity Core Sample", "machine", "rare", 800, 45, { "buried" }, { "astral" }, "A sealed core tube that refuses to sit flat." },
+	{ "impact_fossil_shard", "Impact Fossil Shard", "fossil", "exceptional", 2300, 115, { "fossil", "anomaly" }, { "astral" }, "A fossil pressed into impact glass, still readable." },
+	{ "star_chart_ring", "Star Chart Ring", "instrument", "exceptional", 2200, 112, { "structure" }, { "astral" }, "A ring of star marks that does not match this sky." },
+	{ "orbit_string_fragment", "Orbit String Fragment", "machine", "exotic", 36000, 1800, { "anomaly" }, { "astral" }, "A length of cord that always points the same direction." },
+	{ "crater_anchor_stone", "Crater Anchor Stone", "anomaly", "legendary", 6500, 300, { "anomaly" }, { "astral" }, "A heavy stone that anchors whatever is tied to it in place." },
 }
 
 local Relics = {
@@ -166,6 +225,26 @@ for _, row in ipairs(ROWS) do
 		Relics.bySite[site] = Relics.bySite[site] or {}
 		table.insert(Relics.bySite[site], entry)
 	end
+end
+
+-- Relics too large for a normal pack. The Heavy Sling is required to carry
+-- them out; the server checks this at the end of an extraction.
+local HEAVY_IDS = {
+	sunscorch_astrolabe = true,
+	glacier_bell = true,
+	temple_counterweight = true,
+	geothermal_flywheel = true,
+	crater_anchor_stone = true,
+}
+for id in pairs(HEAVY_IDS) do
+	if Relics.byId[id] then
+		Relics.byId[id].heavy = true
+	end
+end
+
+function Relics.isHeavy(id)
+	local def = Relics.byId[id]
+	return def ~= nil and def.heavy == true
 end
 
 Relics.count = #Relics.list

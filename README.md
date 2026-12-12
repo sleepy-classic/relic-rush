@@ -4,18 +4,18 @@ Original Roblox exploration + extraction tycoon. You start with a field scanner 
 excavator in the Meadowlands, follow signals, dig relics out by hand, and decide what each find
 becomes: cash, research, or a place in your outpost museum.
 
-This repository contains **Milestone 1 and Milestone 2**, built as one playable project.
+This repository contains **Milestones 1, 2 and 3**, built as one playable project.
 
 | Milestone | Scope | Status |
 | --- | --- | --- |
 | M1 | Meadowlands, tutorial, scanner, sites, extraction, relic generation, sell/research/display, cash, first upgrades | **Built** |
 | M2 | 96-relic catalogue, research tree, field contracts, outpost upgrades, more site types | **Built** |
-| M3 | Five more regions, region unlocks, transport | Data exists, all five marked `available = false`; the server refuses travel and the map says so |
+| M3 | Five more regions, region unlocks, transport, region contracts and progress | **Built** |
 | M4 | Co-op, visits, leaderboards | `LeaderboardService` is an unwired stub |
 | M5 | Prestige, events, daily goals, monetization | `PrestigeService`, `EventService`, `PurchaseService` are unwired stubs |
 | M6 | Audio, final art, launch config | Not started; there is no audio in this build |
 
-No stub is connected to a remote action or a button. Nothing in the game claims that M3-M6 features
+No stub is connected to a remote action or a button. Nothing in the game claims that M4-M6 features
 are running.
 
 ## Build
@@ -36,27 +36,29 @@ Rojo **7.4.4** (pinned). Luau **0.679** for the logic tests.
 - `Workspace` with `Regions`, `DiscoverySites`, `OutpostTemplates`, `NPCs`, `EventLocations`, StreamingEnabled
 - `Lighting` with Atmosphere, Bloom and ColorCorrection
 
-Built place: `RelicRush.rbxlx`, **277,974 bytes (271.5 KB)**, **46 scripts** (44 ModuleScripts,
-1 Script, 1 LocalScript), sha256 `264b8b4b389d06b2ef950bf6b3dd34c2bcab3f61082639c57ec303b9d2ee20f7`.
-A rebuild from the committed sources produces a byte-identical file.
+Built place: `RelicRush.rbxlx`, **363,684 bytes (355.2 KB)**, **53 scripts** (51 ModuleScripts,
+1 Script, 1 LocalScript). A rebuild from the committed sources produces a byte-identical file.
 
 Open it in Studio with **File → Open from File**, or use `./tools/rojo serve` with the Rojo plugin.
 
 ## What is in the build
 
-**World.** Meadowlands is a 760 x 760 part-built region: grass ground, hills, a creek, four field
-ruins, trees, border posts, a central outpost (tent, workbench, crates, shelf, beacon) and Ranger
-Arden with a Talk prompt. Two zones: Survey Fields and Creek Dig. 24 hand-placed discovery sites
-across all seven site types, each with its own part silhouette and a beacon tag. Sites deplete and
-come back after 180 seconds.
+**World.** Six part-built regions, 780-800 studs square, each with its own palette, four or more
+landmarks, a spawn pad, a return gate and 20 discovery sites. Meadowlands keeps its 24 hand-placed
+sites, outpost and two zones. Dustfall Desert has dunes and buried ruins and a sandstorm that cuts
+scan range; Frostline has ice spires and huts and needs a Thermal Field Suit past the far cliffs;
+Overgrown Ruins hides a wall maze with a Vine Gate that opens after two surveys; Voltic Basin drains
+coolant unless heat gear is worn; Astral Crater has a low-gravity bowl and needs the Anomaly Lens
+for the Crater Core. Five transport pads at the outpost show each region, its cost and its unlock
+requirement before travel. Sites deplete and come back after 180 seconds.
 
 **Loop.** Scan (server checks range, battery, cooldown, zone and distance) → walk to the claimed
 site → dig (3 timing rounds, optional 2 careful rounds) → the server rolls rarity, relic, quality
 and condition → sell, research or display → unlock the next zone → upgrade gear.
 
-**Content.** 96 relics (12 in each of 8 families, all 8 rarity tiers), 7 site types, 30 equipment
-upgrades in 5 lines, 14 research projects in 4 branches, 8 contract templates with 3 active slots,
-8 outpost stations with 4 levels each, 8 personal outpost plots.
+**Content.** 145 relics (8 families, all 8 rarity tiers) across six regional pools, 7 site types,
+36 equipment upgrades in 7 lines, 19 research projects in 5 branches, 23 contract templates
+(15 regional) with 3 active slots, 8 outpost stations with 4 levels each, 8 personal outpost plots.
 
 **Systems.** Server-authoritative cash, research, relics, rarity, quality, purchases, unlocks and
 contract rewards. DataStore with retry/backoff, session locking, autosave every 120 s, save on
@@ -74,17 +76,19 @@ python3 tools/check_wiring.py     # requires resolve, actions have handlers, stu
 
 Last run (2026-12-12):
 
-- `verify_place.py`: **PLACE OK** - 46 scripts, none with an empty Source, all six services, all 28
-  required instance paths, 271.3 KB.
-- `generated_tests.luau`: **1614 checks, 0 failures.** Covers catalogue counts and uniqueness, family
-  and rarity coverage, Meadowlands pool size, rarity weight sums, published-odds accuracy from
-  300,000 simulated rolls (58/24/12/4.5/1.5 with tolerance), luck shifting weights upward without
-  adding tiers the region does not hold, fallback picking, quality/condition bounds, valuation
-  monotonicity, stats aggregation, equipment/research/contract/station data integrity and the
-  tutorial order.
-- `check_wiring.py`: **WIRING OK** - 46 modules, all requires resolve, 22 remote actions all handled,
+- `verify_place.py`: **PLACE OK** - 53 scripts, none with an empty Source, all six services, all 28
+  required instance paths, 355.2 KB.
+- `generated_tests.luau`: **2756 checks, 0 failures.** Covers catalogue counts and uniqueness, family
+  and rarity coverage, every region pool (10+ relics, 6+ families, a candidate for every published
+  tier at every site type), odds summing to 10000 with rarer tiers growing by depth, rarity
+  accuracy from 300,000 simulated rolls, luck shifting weights upward without adding tiers the
+  region does not hold, region site plans (count, bounds, landmark keep-out, blocked ground, a gate
+  within 320 studs of spawn), heavy relics, transport and hazard gear, research reveals, regional
+  contracts, weather, coolant, region progress, fallback picking, quality/condition bounds,
+  valuation monotonicity, stats aggregation and the tutorial order.
+- `check_wiring.py`: **WIRING OK** - 53 modules, all requires resolve, 23 remote actions all handled,
   every service with `Start()` is started, and the four milestone stubs are not wired to anything.
-- Syntax: all 46 Lua files compile with `luau-compile`.
+- Syntax: all 53 Lua files compile with `luau-compile`.
 
 **Not tested:** I could not run Roblox Studio or the game client in this environment. Nothing here
 has been played. The world layout, UI fit on a real phone, and the extraction feel need a Studio
@@ -111,14 +115,16 @@ the reveal card call the same `Shared/Valuation` function. Sells above $2,500 re
 ## Project layout
 
 ```
-src/ReplicatedStorage/Shared      Util, Theme, Signal, Net, Stats, Valuation, RelicRoll
+src/ReplicatedStorage/Shared      Util, Theme, Signal, Net, Stats, Valuation, RelicRoll,
+                                  RegionPlanner, RegionProgress, Weather, Coolant
 src/ReplicatedStorage/Config      Balance, Equipment, Research, Contracts, Regions, Outpost, Tutorial
-src/ReplicatedStorage/DataDefinitions  Relics (96), Rarities (8), Families (8), SiteTypes (7)
+src/ReplicatedStorage/DataDefinitions  Relics (145), Rarities (8), Families (8), SiteTypes (7)
 src/ReplicatedStorage/UIAssets    UIBuild (panels, buttons, bars, chips)
 src/ServerScriptService/Services  Security, PlayerData, Scanner, Extraction, Relic, Economy,
                                   Equipment, Research, Contract, Outpost, Region, Tutorial,
-                                  Prestige*, Event*, Leaderboard*, Purchase*
-src/ServerScriptService/World     WorldState, MeadowlandsBuilder, SiteBuilder, OutpostBuilder
+                                  Gravity, Prestige*, Event*, Leaderboard*, Purchase*
+src/ServerScriptService/World     WorldState, MeadowlandsBuilder, RegionBuilder, TravelHub,
+                                  SiteBuilder, OutpostBuilder
 src/StarterPlayer/.../Controllers App, HUD, Scanner, Extraction, Panels
 tools/                            install_rojo.sh, verify_place.py, make_tests.py, check_wiring.py
 ```
@@ -136,7 +142,7 @@ tools/                            install_rojo.sh, verify_place.py, make_tests.p
 4. **Monetization**: `PurchaseService.PRODUCTS` is empty on purpose. Create real developer products
    and fill that table with real IDs; until then every receipt returns `NotProcessedYet` and no
    Robux is taken.
-5. **Players**: 10-12 is a sensible maximum for this single-region build. StreamingEnabled is on.
+5. **Players**: 10-12 is a sensible maximum for this build. StreamingEnabled is on.
 6. **Test order**: open the place, check the tutorial, scan, dig, decide, buy an upgrade, unlock
    Creek Dig, open every panel, rejoin and confirm cash and relics persisted.
 
@@ -156,4 +162,6 @@ tools/                            install_rojo.sh, verify_place.py, make_tests.p
 - Museum collection milestones, daily/weekly goals and achievements are not implemented (M5).
 - Outpost decoration placement, rotation and visiting other players' plots are not implemented (M4).
 - No offline progress.
-- Only one region is playable; the five others show their real names and lore but are locked.
+- Region unlocks gate on cash, gear and a research route node. Travel between regions has a
+  cooldown that only the Route Chart upgrade shortens.
+- Sandstorms, coolant and low gravity are server rules. They are not tested in Studio yet.

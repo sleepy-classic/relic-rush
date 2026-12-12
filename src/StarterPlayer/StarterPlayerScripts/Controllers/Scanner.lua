@@ -94,6 +94,10 @@ local function rebuildMarkers(state)
 		label.TextColor3 = def and def.color or Theme.Color.Text
 		label.TextStrokeTransparency = 0.45
 		label.Text = def and def.name or site.type
+		if site.locked then
+			label.Text = (def and def.name or site.type) .. " · LOCKED"
+			label.TextColor3 = Theme.Color.TextDim
+		end
 		label.Parent = billboard
 
 		markers[site.id] = { part = part, billboard = billboard, label = label, type = site.type }
@@ -299,10 +303,18 @@ function Scanner.init(app)
 			return
 		end
 		local derived = state.derived or {}
-		local scanRange = derived.scanRange or 95
+		local weather = state.weather
+		local scanRange = (derived.scanRange or 95) * (weather and weather.rangeMultiplier or 1)
 		local position = root.Position
 		local battery, batteryMax = batteryNow(state)
-		widgets.batteryText.Text = string.format("BAT %d%%", math.floor(battery / batteryMax * 100 + 0.5))
+		local statusBits = { string.format("BAT %d%%", math.floor(battery / batteryMax * 100 + 0.5)) }
+		if state.coolant and state.coolantMax then
+			table.insert(statusBits, string.format("COOL %d%%", math.floor(state.coolant / state.coolantMax * 100 + 0.5)))
+		end
+		if weather and weather.active then
+			table.insert(statusBits, "SANDSTORM")
+		end
+		widgets.batteryText.Text = table.concat(statusBits, "  ")
 
 		local best = nil
 		local bestDistance = math.huge
@@ -325,9 +337,15 @@ function Scanner.init(app)
 		widgets.strength.set(strength)
 		widgets.signalText.Text = string.format("SIGNAL %d%%", math.floor(strength * 100 + 0.5))
 		if best then
-			widgets.distanceText.Text = string.format("%dm · %s", math.floor(bestDistance), best.zone == "fields" and "FIELDS" or "CREEK")
+			widgets.distanceText.Text = string.format("%dm · %s", math.floor(bestDistance), string.upper(best.zone or "SITE"))
 			local def = SiteTypes.get(best.type)
-			widgets.pattern.Text = "PATTERN: " .. string.upper(def and def.signalText or "SEARCHING")
+			if best.locked then
+				widgets.pattern.Text = "LOCKED · NEEDS " .. string.upper(best.requiresName or "GEAR")
+			elseif best.deep then
+				widgets.pattern.Text = "DEEP SIGNAL · " .. string.upper(def and def.signalText or "SEARCHING")
+			else
+				widgets.pattern.Text = "PATTERN: " .. string.upper(def and def.signalText or "SEARCHING")
+			end
 		else
 			widgets.distanceText.Text = "-- m"
 			widgets.pattern.Text = "PATTERN: NO SITES IN ZONE"

@@ -40,6 +40,9 @@ function Stats.compute(data)
 			local def = Equipment.get(id)
 			if def then
 				addMods(result, def.mods)
+				for flag in pairs(def.flags or {}) do
+					flags[flag] = true
+				end
 			end
 		end
 
@@ -74,6 +77,7 @@ function Stats.compute(data)
 	result.batteryMax = math.max(20, result.batteryMax or 100)
 	result.batteryRegen = math.max(0.5, result.batteryRegen or 4)
 	result.carry = math.max(1, math.floor(result.carry or 8))
+	result.travelCooldown = math.max(Balance.Regions.fastTravelCooldown, result.travelCooldown or Balance.Regions.travelCooldown)
 	result.museumSlots = math.max(0, math.floor(result.museumSlots or 3))
 	result.flags = flags
 	return result
