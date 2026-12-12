@@ -67,6 +67,9 @@ local function scan()
 	if not ok or not data then
 		return
 	end
+	if appRef.sound then
+		appRef.sound("scan")
+	end
 	widgets.feedback.Text = string.format("SIGNAL LOCKED · %s", string.upper(data.site.typeName or "SITE"))
 	widgets.feedback.TextColor3 = Theme.Color.Success
 	task.delay(2.5, function()
@@ -110,8 +113,8 @@ function Scanner.init(app)
 		Parent = root,
 		Name = "ScannerPanel",
 		AnchorPoint = Vector2.new(1, 1),
-		Position = UDim2.new(1, -8, 1, -74),
-		Size = UDim2.fromOffset(304, 148),
+		Position = UDim2.new(1, -8, 1, -82),
+		Size = UDim2.fromOffset(304, 168),
 		BackgroundColor3 = Theme.Color.Panel,
 		BackgroundTransparency = 0.03,
 		BorderSizePixel = 0,
@@ -210,22 +213,25 @@ function Scanner.init(app)
 		Position = UDim2.fromOffset(0, 0),
 	})
 
+	-- Both action buttons are 56 px tall, the smallest comfortable touch target.
 	widgets.scan = UIBuild.button(panel, "SCAN", {
 		style = "primary",
-		size = UDim2.new(0.56, -16, 0, 38),
-		position = UDim2.fromOffset(12, 106),
-		height = 38,
+		size = UDim2.new(0.56, -16, 0, 56),
+		position = UDim2.fromOffset(12, 102),
+		height = 56,
 	})
 	widgets.dig = UIBuild.button(panel, "DIG", {
 		style = "teal",
-		size = UDim2.new(0.44, -12, 0, 38),
-		position = UDim2.new(0.56, -4, 0, 106),
-		height = 38,
+		size = UDim2.new(0.44, -12, 0, 56),
+		position = UDim2.new(0.56, -4, 0, 102),
+		height = 56,
 	})
 	widgets.dig.Visible = false
 
 	widgets.scan.Activated:Connect(scan)
 	widgets.dig.Activated:Connect(dig)
+	app.tutorialTargets.scan = widgets.scan
+	app.tutorialTargets.dig = widgets.dig
 
 	-- Give a controller something selected as soon as the UI loads.
 	if UserInputService.GamepadEnabled then

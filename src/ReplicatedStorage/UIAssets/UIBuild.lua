@@ -278,12 +278,13 @@ function UIBuild.modal(screenGui, title, subtitle)
 	constraint.MinSize = Vector2.new(300, 300)
 	constraint.Parent = card
 
+	-- Header is 76 px so the close control is a 56 px tap target.
 	local header = UIBuild.new("Frame", {
 		Parent = card,
 		Name = "Header",
 		BackgroundColor3 = Theme.Color.PanelAlt,
 		BorderSizePixel = 0,
-		Size = UDim2.new(1, 0, 0, 66),
+		Size = UDim2.new(1, 0, 0, 76),
 	})
 	local accent = UIBuild.new("Frame", {
 		Parent = header,
@@ -297,7 +298,7 @@ function UIBuild.modal(screenGui, title, subtitle)
 		Font = Theme.Font.Display,
 		TextSize = 22,
 		TextColor3 = Theme.Color.Text,
-		Position = UDim2.fromOffset(18, 6),
+		Position = UDim2.fromOffset(18, 8),
 		Size = UDim2.new(1, -140, 0, 30),
 	})
 	local subtitleLabel = UIBuild.text({
@@ -305,13 +306,13 @@ function UIBuild.modal(screenGui, title, subtitle)
 		Text = subtitle or "",
 		TextSize = Theme.Text.Small,
 		TextColor3 = Theme.Color.TextMuted,
-		Position = UDim2.fromOffset(18, 34),
+		Position = UDim2.fromOffset(18, 40),
 		Size = UDim2.new(1, -140, 0, 22),
 	})
 	local close = UIBuild.button(header, "Close", {
 		style = "ghost",
-		size = UDim2.fromOffset(96, 38),
-		position = UDim2.new(1, -110, 0, 14),
+		size = UDim2.fromOffset(96, 56),
+		position = UDim2.new(1, -110, 0, 10),
 		textSize = Theme.Text.Small,
 	})
 	local body = UIBuild.new("ScrollingFrame", {
@@ -319,8 +320,8 @@ function UIBuild.modal(screenGui, title, subtitle)
 		Name = "Body",
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
-		Position = UDim2.fromOffset(14, 66),
-		Size = UDim2.new(1, -28, 1, -67),
+		Position = UDim2.fromOffset(14, 76),
+		Size = UDim2.new(1, -28, 1, -77),
 		CanvasSize = UDim2.new(0, 0, 0, 0),
 		AutomaticCanvasSize = Enum.AutomaticSize.Y,
 		ScrollBarThickness = 6,

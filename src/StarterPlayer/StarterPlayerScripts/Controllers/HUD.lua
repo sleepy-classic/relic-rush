@@ -16,6 +16,8 @@ local widgets = {}
 local toasts = {}
 local toastHost = nil
 
+-- Six tabs, so every tap target stays at least 56 px wide on a 392 px
+-- phone. Profile and Settings open from the outpost panel and from P and S.
 local NAV = {
 	{ id = "MapUI", label = "MAP" },
 	{ id = "CatalogueUI", label = "RELICS" },
@@ -23,8 +25,6 @@ local NAV = {
 	{ id = "ResearchUI", label = "LAB" },
 	{ id = "OutpostUI", label = "BASE" },
 	{ id = "ContractUI", label = "JOBS" },
-	{ id = "ProfileUI", label = "PROFILE" },
-	{ id = "SettingsUI", label = "SETTINGS" },
 }
 
 local function pill(parent, caption, accent, width, order)
@@ -235,15 +235,15 @@ function HUD.init(app)
 		TextSize = 11,
 		TextColor3 = Theme.Color.TextMuted,
 		Position = UDim2.fromOffset(12, 40),
-		Size = UDim2.new(1, -100, 0, 34),
+		Size = UDim2.new(1, -104, 0, 30),
 		TextWrapped = true,
 		TextYAlignment = Enum.TextYAlignment.Top,
 	})
 	widgets.skip = UIBuild.button(tracker, "SKIP", {
 		style = "ghost",
-		size = UDim2.fromOffset(66, 24),
-		position = UDim2.new(1, -76, 0, 8),
-		textSize = 9,
+		size = UDim2.fromOffset(78, 56),
+		position = UDim2.new(1, -90, 0, 8),
+		textSize = 10,
 	})
 	widgets.skip.Activated:Connect(function()
 		app.request("Tutorial", { command = "skip" })
@@ -255,7 +255,7 @@ function HUD.init(app)
 		Name = "Nav",
 		AnchorPoint = Vector2.new(0.5, 1),
 		Position = UDim2.new(0.5, 0, 1, -8),
-		Size = UDim2.new(1, -16, 0, 58),
+		Size = UDim2.new(1, -16, 0, 64),
 		BackgroundColor3 = Theme.Color.Base,
 		BackgroundTransparency = 0.06,
 		BorderSizePixel = 0,
@@ -263,11 +263,12 @@ function HUD.init(app)
 	UIBuild.corner(nav, Theme.Radius.Card)
 	UIBuild.stroke(nav, Theme.Color.LineSoft, 1)
 	local grid = Instance.new("UIGridLayout")
-	grid.CellSize = UDim2.new(1 / #NAV, -8, 1, -8)
-	grid.CellPadding = UDim2.fromOffset(8, 8)
+	grid.CellSize = UDim2.new(1 / #NAV, -6, 1, -8)
+	grid.CellPadding = UDim2.fromOffset(6, 8)
 	grid.SortOrder = Enum.SortOrder.LayoutOrder
 	grid.Parent = nav
 
+	app.tutorialTargets = app.tutorialTargets or {}
 	for index, item in ipairs(NAV) do
 		local button = UIBuild.button(nav, item.label, {
 			style = "ghost",
@@ -278,7 +279,9 @@ function HUD.init(app)
 		button.Activated:Connect(function()
 			app.openPanel(item.id)
 		end)
+		app.tutorialTargets[item.id] = button
 	end
+	app.tutorialTargets.lab = app.tutorialTargets.ResearchUI
 
 	-- Toast host ------------------------------------------------------------
 	toastHost = UIBuild.new("Frame", {
@@ -367,17 +370,27 @@ function HUD.update(state)
 	local carry = state.derived and state.derived.carry or 8
 	widgets.bag.value.Text = string.format("%d/%d", #(state.inventory or {}), carry)
 
+	-- One card in one place: the tutorial while it runs, then the always-on
+	-- objective chain. One line of text each, so the HUD stays readable.
 	local tutorial = state.tutorial or {}
-	if tutorial.done then
-		widgets.tracker.Visible = false
-	else
+	local objective = state.objective
+	if not tutorial.done then
 		widgets.tracker.Visible = true
+		widgets.skip.Visible = true
 		local step = Tutorial.steps[tutorial.step]
 		if step then
 			widgets.stepCounter.Text = string.format("STEP %d OF %d", step.id, #Tutorial.steps)
 			widgets.stepTitle.Text = step.title
-			widgets.stepText.Text = step.text
+			widgets.stepText.Text = step.line or step.text
 		end
+	elseif objective and not objective.done then
+		widgets.tracker.Visible = true
+		widgets.skip.Visible = false
+		widgets.stepCounter.Text = string.format("OBJECTIVE %d OF %d · +$%s", objective.index, objective.total, Util.formatNumber((objective.reward and objective.reward.cash) or 0))
+		widgets.stepTitle.Text = objective.title
+		widgets.stepText.Text = objective.text
+	else
+		widgets.tracker.Visible = false
 	end
 end
 

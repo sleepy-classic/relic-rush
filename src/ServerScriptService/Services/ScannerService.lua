@@ -15,6 +15,7 @@ local WorldState = require(script.Parent.Parent.World.WorldState)
 local PlayerData = require(script.Parent.PlayerDataService)
 local ContractService = require(script.Parent.ContractService)
 local GoalService = require(script.Parent.GoalService)
+local ObjectiveService = require(script.Parent.ObjectiveService)
 local TutorialService = require(script.Parent.TutorialService)
 
 local ScannerService = {}
@@ -170,6 +171,7 @@ local function scan(player)
 
 	ContractService.track(player, { kind = "survey", amount = 1, region = data.region })
 	GoalService.track(player, { kind = "scan", amount = 1 })
+	ObjectiveService.track(player, { kind = "scan" })
 	TutorialService.advance(player, "scan")
 
 	local preview = nil

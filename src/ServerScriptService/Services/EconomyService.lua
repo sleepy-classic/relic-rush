@@ -11,6 +11,7 @@ local RelicService = require(script.Parent.RelicService)
 local ContractService = require(script.Parent.ContractService)
 local EventService = require(script.Parent.EventService)
 local GoalService = require(script.Parent.GoalService)
+local ObjectiveService = require(script.Parent.ObjectiveService)
 local TutorialService = require(script.Parent.TutorialService)
 
 local EconomyService = {}
@@ -81,7 +82,8 @@ local function decide(player, payload)
 		PlayerData.GrantCash(player, breakdown.total)
 		ContractService.track(player, { kind = "sell", amount = 1 })
 		GoalService.track(player, { kind = "sell", amount = 1 })
-		TutorialService.advance(player, "decide")
+		ObjectiveService.track(player, { kind = "sell" })
+		TutorialService.advance(player, "sell")
 		PlayerData.PushState(player)
 		return { ok = true, data = { choice = "sell", cash = breakdown.total, breakdown = breakdown } }
 
@@ -99,7 +101,8 @@ local function decide(player, payload)
 		data.stats.researched = data.stats.researched + 1
 		PlayerData.GrantResearch(player, points)
 		GoalService.track(player, { kind = "research", amount = 1 })
-		TutorialService.advance(player, "decide")
+		ObjectiveService.track(player, { kind = "research" })
+		TutorialService.advance(player, "research")
 		PlayerData.PushState(player)
 		return { ok = true, data = { choice = "research", research = points } }
 
@@ -119,7 +122,6 @@ local function decide(player, payload)
 		end
 		data.stats.displayed = data.stats.displayed + 1
 		GoalService.track(player, { kind = "display", amount = 1 })
-		TutorialService.advance(player, "decide")
 		PlayerData.PushState(player)
 		return { ok = true, data = { choice = "display", slot = slot } }
 	end

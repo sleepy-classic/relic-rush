@@ -6,6 +6,7 @@ local Equipment = require(ReplicatedStorage.Config.Equipment)
 local Outpost = require(ReplicatedStorage.Config.Outpost)
 local Stats = require(ReplicatedStorage.Shared.Stats)
 local PlayerData = require(script.Parent.PlayerDataService)
+local ObjectiveService = require(script.Parent.ObjectiveService)
 local TutorialService = require(script.Parent.TutorialService)
 
 local EquipmentService = {}
@@ -55,6 +56,7 @@ local function purchase(player, payload)
 	end
 	data.equipment.owned[def.id] = true
 	PlayerData.MarkDirty(player)
+	ObjectiveService.track(player, { kind = "upgrade" })
 	TutorialService.advance(player, "upgrade")
 	local stats = Stats.compute(data)
 	PlayerData.PushState(player)

@@ -23,7 +23,12 @@ MODULES = [
     ("Config", "Prestige"),
     ("Config", "Events"),
     ("Config", "Goals"),
+    ("Config", "Objectives"),
     ("Shared", "Prestige"),
+    ("Shared", "Settings"),
+    ("Shared", "Audio"),
+    ("Shared", "TutorialFlow"),
+    ("Shared", "Objectives"),
     ("Shared", "EventSchedule"),
     ("Shared", "EventReward"),
     ("Shared", "Goals"),
@@ -130,6 +135,11 @@ local EventSchedule = ROOT.Shared.EventSchedule
 local EventReward = ROOT.Shared.EventReward
 local GoalMath = ROOT.Shared.Goals
 local GoalConfig = ROOT.Config.Goals
+local SettingsMath = ROOT.Shared.Settings
+local Cues = ROOT.Shared.Audio
+local TutorialFlow = ROOT.Shared.TutorialFlow
+local ObjectivesMath = ROOT.Shared.Objectives
+local ObjectiveConfig = ROOT.Config.Objectives
 
 check(Relics.count >= 96, "catalogue has 96+ relics, got " .. Relics.count)
 check(Relics.count >= 130, "world expansion adds regional relics, got " .. Relics.count)
@@ -435,8 +445,13 @@ for _, id in ipairs(Outpost.order) do
 end
 
 -- Tutorial -----------------------------------------------------------------
-check(#Tutorial.steps == 7, "seven tutorial steps")
-check(Tutorial.steps[1].hook == "arrive" and Tutorial.steps[7].hook == "zone", "tutorial order is arrive..zone")
+check(#Tutorial.steps == 6, "six tutorial steps, got " .. #Tutorial.steps)
+check(Tutorial.steps[1].hook == "arrive" and Tutorial.steps[6].hook == "research", "tutorial order is arrive..research")
+local hookOrder = {}
+for _, step in ipairs(Tutorial.steps) do
+	table.insert(hookOrder, step.hook)
+end
+check(table.concat(hookOrder, ",") == "arrive,talk,scan,extract,sell,research", "tutorial covers scan, dig, sell and research in order")
 
 -- Valuation ----------------------------------------------------------------
 local def = Relics.get("sun_crystal")
@@ -810,6 +825,102 @@ local snapshot = GoalMath.snapshot(gdata, monday + 8 * DAY, GoalConfig)
 check(#snapshot.daily == #GoalConfig.daily and #snapshot.weekly == #GoalConfig.weekly, "the snapshot lists every goal")
 check(snapshot.daily[1].target == GoalConfig.daily[1].target and snapshot.daily[1].reward.cash > 0, "the snapshot carries target and reward")
 check(snapshot.daily[1].progress == 0 and snapshot.daily[1].claimed == false, "the snapshot starts clean after the reset")
+
+-- Settings -------------------------------------------------------------------
+local saved = SettingsMath.normalize({})
+check(saved.muted == false and saved.reducedMotion == false and saved.textScale == "default", "settings start at the saved defaults")
+local ok, reason = SettingsMath.set(saved, "muted", true)
+check(ok and saved.muted == true, "mute can be switched on and saved")
+check(SettingsMath.set(saved, "muted", "yes") == false, "a non-boolean mute is refused")
+check(saved.muted == true, "a refused value leaves the saved value alone")
+check(SettingsMath.set(saved, "volume", 5) == false, "an unknown setting is refused")
+check(SettingsMath.set(saved, "reducedMotion", true) == true, "reduced motion can be saved")
+check(SettingsMath.set(saved, "textScale", "large") == true and saved.textScale == "large", "text size can be saved")
+check(SettingsMath.set(saved, "textScale", "huge") == false, "an unknown text size is refused")
+local restored = SettingsMath.normalize({ muted = true, reducedMotion = "no", textScale = "huge" })
+check(restored.muted == true, "a saved mute survives a reload")
+check(restored.reducedMotion == false and restored.textScale == "default", "a damaged saved value falls back cleanly")
+almost(SettingsMath.scale({ textScale = "large" }), SettingsMath.textScales.large, 1e-9, "the large text scale is mapped")
+check(SettingsMath.scale({ textScale = "small" }) < 1 and SettingsMath.scale({ textScale = "default" }) == 1, "text sizes are ordered")
+check(SettingsMath.nextScale("small") == "default" and SettingsMath.nextScale("large") == "small", "the text size cycles through three values")
+check(SettingsMath.label("large") == "Large" and SettingsMath.label("default") == "Default", "text sizes have readable labels")
+
+-- Sound catalogue ---------------------------------------------------------------
+local cueCount = 0
+for name, cue in pairs(Cues.cues) do
+	cueCount = cueCount + 1
+	check(type(name) == "string" and #name > 1, "sound cue has a name")
+	check(string.sub(cue.id, 1, 18) == "rbxasset://sounds/", "cue " .. name .. " uses the built-in library")
+	check(cue.volume > 0 and cue.volume <= Cues.maxVolume, "cue " .. name .. " stays quiet")
+	check(Cues.cue(name) == cue, "cue " .. name .. " reads back by name")
+end
+check(cueCount >= 6, "six or more sound cues, got " .. cueCount)
+check(Cues.shouldPlay({ muted = true }) == false, "mute stops every cue")
+check(Cues.shouldPlay({ muted = false }) == true, "unmuted settings play cues")
+check(Cues.shouldPlay(nil) == true, "a profile with no settings still has sound")
+
+-- Tutorial flow ----------------------------------------------------------------
+local function newTutorial()
+	return { step = 1, done = false, skipped = false, rewarded = false }
+end
+local tut = newTutorial()
+local advanced, completed = TutorialFlow.advance(tut, "scan")
+check(not advanced and tut.step == 1, "a wrong hook does not advance the tutorial")
+advanced, completed = TutorialFlow.advance(tut, "arrive")
+check(advanced and tut.step == 2 and not completed, "the arrive hook advances step 1 once")
+advanced = TutorialFlow.advance(tut, "arrive")
+check(not advanced and tut.step == 2, "the same hook cannot advance the same step twice")
+for _, hook in ipairs({ "talk", "scan", "extract", "sell" }) do
+	TutorialFlow.advance(tut, hook)
+end
+check(tut.step == #Tutorial.steps, "the tutorial reaches the last step")
+local lastAdvanced, lastCompleted = TutorialFlow.advance(tut, "research")
+check(lastAdvanced and lastCompleted and tut.done, "the last step completes the tutorial")
+check(tut.rewarded == true, "the tutorial records its reward as paid")
+local againAdvanced, againCompleted = TutorialFlow.advance(tut, "research")
+check(not againAdvanced and not againCompleted, "the tutorial reward cannot be paid twice")
+check(TutorialFlow.current(tut) == nil, "a finished tutorial has no current step")
+check(tut.skipped == false, "finishing is not the same as skipping")
+
+local skipped = newTutorial()
+check(TutorialFlow.skip(skipped) and skipped.done and skipped.skipped, "skip ends the tutorial")
+check(not TutorialFlow.skip(skipped), "skip twice is refused")
+check(TutorialFlow.replay(skipped) and skipped.step == 1 and not skipped.done, "replay restarts the tutorial at step 1")
+for _, step in ipairs(Tutorial.steps) do
+	check(type(step.line) == "string" and #step.line > 8 and #step.line <= 44, "step " .. step.id .. " has one short line")
+	check(type(step.target) == "string" and #step.target > 1, "step " .. step.id .. " has an arrow target")
+end
+
+-- Objective chain ----------------------------------------------------------------
+local objectiveData = { objective = { index = 1 } }
+local firstObjective = ObjectivesMath.current(objectiveData, ObjectiveConfig)
+check(firstObjective ~= nil and firstObjective.kind == "scan", "the chain starts with a survey")
+local outOfOrder = ObjectivesMath.advance(objectiveData, { kind = "sell" }, ObjectiveConfig)
+check(not outOfOrder.advanced and objectiveData.objective.index == 1, "an out-of-order event does not advance the chain")
+local firstResult = ObjectivesMath.advance(objectiveData, { kind = "scan" }, ObjectiveConfig)
+check(firstResult.advanced and firstResult.reward.cash == firstObjective.reward.cash, "the first objective pays its own reward")
+local duplicate = ObjectivesMath.advance(objectiveData, { kind = "scan" }, ObjectiveConfig)
+check(not duplicate.advanced, "the same objective cannot pay twice")
+check(objectiveData.objective.index == 2, "the chain moves on after the first step")
+
+local lastResult = nil
+for index = 2, #ObjectiveConfig.steps do
+	local step = ObjectiveConfig.steps[index]
+	local result = ObjectivesMath.advance(objectiveData, { kind = step.kind }, ObjectiveConfig)
+	check(result.advanced, "objective " .. step.id .. " advances on its own event")
+	lastResult = result
+end
+check(objectiveData.objective.index == #ObjectiveConfig.steps + 1, "the chain finishes after the last step")
+check(lastResult ~= nil and lastResult.finished, "the last objective reports the chain as finished")
+almost(lastResult.reward.cash, ObjectiveConfig.steps[#ObjectiveConfig.steps].reward.cash + ObjectiveConfig.finishReward.cash, 1e-9, "the final step adds the chain bonus")
+local finishedSnapshot = ObjectivesMath.snapshot(objectiveData, ObjectiveConfig)
+check(finishedSnapshot.done and finishedSnapshot.title == "Chain complete", "a finished chain shows a closing line")
+check(not ObjectivesMath.advance(objectiveData, { kind = "scan" }, ObjectiveConfig).advanced, "a finished chain ignores new events")
+
+local freshChain = { objective = { index = 1 } }
+local snapshotOne = ObjectivesMath.snapshot(freshChain, ObjectiveConfig)
+check(snapshotOne.index == 1 and snapshotOne.total == #ObjectiveConfig.steps, "the snapshot shows your place in the chain")
+check(snapshotOne.reward.cash > 0, "the snapshot carries the reward")
 
 print(string.format("checks=%d failures=%d", checks, failures))
 if failures > 0 then

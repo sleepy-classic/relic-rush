@@ -20,6 +20,7 @@ local RelicService = require(script.Parent.RelicService)
 local ContractService = require(script.Parent.ContractService)
 local EventService = require(script.Parent.EventService)
 local GoalService = require(script.Parent.GoalService)
+local ObjectiveService = require(script.Parent.ObjectiveService)
 local TutorialService = require(script.Parent.TutorialService)
 
 local ExtractionService = {}
@@ -314,6 +315,7 @@ local function finish(player)
 	-- Event credit and daily/weekly goal progress, both server-side.
 	EventService.Mark(player)
 	GoalService.track(player, { kind = "relic", amount = 1, region = record.region })
+	ObjectiveService.track(player, { kind = "relic" })
 	clear(player)
 	PlayerData.PushState(player)
 

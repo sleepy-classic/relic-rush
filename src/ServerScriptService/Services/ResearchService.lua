@@ -5,6 +5,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Research = require(ReplicatedStorage.Config.Research)
 local Stats = require(ReplicatedStorage.Shared.Stats)
 local PlayerData = require(script.Parent.PlayerDataService)
+local ObjectiveService = require(script.Parent.ObjectiveService)
+local TutorialService = require(script.Parent.TutorialService)
 
 local ResearchService = {}
 
@@ -36,6 +38,8 @@ local function purchase(player, payload)
 	data.researchPoints = data.researchPoints - node.cost
 	data.research.completed[node.id] = true
 	PlayerData.MarkDirty(player)
+	ObjectiveService.track(player, { kind = "research" })
+	TutorialService.advance(player, "research")
 	local stats = Stats.compute(data)
 	PlayerData.PushState(player)
 	PlayerData.Toast(player, node.name .. " researched.", "success")

@@ -1,46 +1,37 @@
 --!nocheck
 -- TutorialService: server-owned tutorial progress. Client buttons only send a
--- request; the server decides which step can advance.
+-- request; the pure TutorialFlow module decides which step can advance.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Tutorial = require(ReplicatedStorage.Config.Tutorial)
+local TutorialFlow = require(ReplicatedStorage.Shared.TutorialFlow)
 local PlayerData = require(script.Parent.PlayerDataService)
 
 local TutorialService = {}
-
-local function stepCount()
-	return #Tutorial.steps
-end
 
 function TutorialService.current(player)
 	local data = PlayerData.Get(player)
 	if not data then
 		return nil
 	end
-	if data.tutorial.done then
-		return nil
-	end
-	return Tutorial.steps[data.tutorial.step]
+	return TutorialFlow.current(data.tutorial)
 end
 
+-- Advances only when the given hook matches the current step. The finish
+-- reward is paid once, by the flag TutorialFlow sets.
 function TutorialService.advance(player, hook)
 	local data = PlayerData.Get(player)
-	if not data or data.tutorial.done then
+	if not data then
 		return false
 	end
-	local step = Tutorial.steps[data.tutorial.step]
-	if not step or step.hook ~= hook then
+	local advanced, completed = TutorialFlow.advance(data.tutorial, hook)
+	if not advanced then
 		return false
 	end
-	data.tutorial.step = data.tutorial.step + 1
-	if data.tutorial.step > stepCount() then
-		data.tutorial.done = true
-		if not data.tutorial.rewarded then
-			data.tutorial.rewarded = true
-			PlayerData.GrantCash(player, Tutorial.reward.cash)
-			PlayerData.GrantResearch(player, Tutorial.reward.research)
-			PlayerData.Toast(player, string.format("Tutorial complete: +$%d and +%d research.", Tutorial.reward.cash, Tutorial.reward.research), "success")
-		end
+	if completed then
+		PlayerData.GrantCash(player, Tutorial.reward.cash)
+		PlayerData.GrantResearch(player, Tutorial.reward.research)
+		PlayerData.Toast(player, string.format("Tutorial complete: +$%d and +%d research.", Tutorial.reward.cash, Tutorial.reward.research), "success")
 	end
 	PlayerData.Touch(player)
 	return true
@@ -48,12 +39,12 @@ end
 
 function TutorialService.skip(player)
 	local data = PlayerData.Get(player)
-	if not data or data.tutorial.done then
+	if not data then
+		return { ok = false, error = "Profile not ready." }
+	end
+	if not TutorialFlow.skip(data.tutorial) then
 		return { ok = false, error = "The tutorial is already finished." }
 	end
-	data.tutorial.skipped = true
-	data.tutorial.done = true
-	data.tutorial.step = stepCount() + 1
 	PlayerData.Toast(player, "Tutorial skipped. Replay it any time from Settings.", "info")
 	PlayerData.Touch(player)
 	return { ok = true }
@@ -64,9 +55,7 @@ function TutorialService.replay(player)
 	if not data then
 		return { ok = false, error = "Profile not ready." }
 	end
-	data.tutorial.step = 1
-	data.tutorial.done = false
-	data.tutorial.skipped = false
+	TutorialFlow.replay(data.tutorial)
 	PlayerData.Toast(player, "Tutorial restarted at step 1.", "info")
 	PlayerData.Touch(player)
 	return { ok = true }

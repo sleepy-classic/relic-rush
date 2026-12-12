@@ -24,6 +24,7 @@ local Purchase = require(Services.PurchaseService)
 local Prestige = require(Services.PrestigeService)
 local Events = require(Services.EventService)
 local Goals = require(Services.GoalService)
+local ObjectiveChain = require(Services.ObjectiveService)
 local Leaderboard = require(Services.LeaderboardService)
 
 local MeadowlandsBuilder = require(World.MeadowlandsBuilder)
@@ -34,6 +35,7 @@ local WorldState = require(World.WorldState)
 local GravityService = require(Services.GravityService)
 
 local Net = require(ReplicatedStorage.Shared.Net)
+local Settings = require(ReplicatedStorage.Shared.Settings)
 
 Players.CharacterAutoLoads = false
 
@@ -109,19 +111,10 @@ local ACTIONS = {
 		if not data then
 			return { ok = false, error = "Profile not ready." }
 		end
-		local key = payload.key
-		local value = payload.value
-		local allowed = {
-			simplifiedExtraction = "boolean",
-			reducedMotion = "boolean",
-		}
-		if type(key) ~= "string" or not allowed[key] then
-			return { ok = false, error = "Unknown setting." }
+		local ok, reason = Settings.set(data.settings, payload.key, payload.value)
+		if not ok then
+			return { ok = false, error = reason == "bad_value" and "Invalid value." or "Unknown setting." }
 		end
-		if type(value) ~= allowed[key] then
-			return { ok = false, error = "Invalid value." }
-		end
-		data.settings[key] = value
 		PlayerData.MarkDirty(player)
 		PlayerData.PushState(player)
 		return { ok = true }
@@ -201,6 +194,7 @@ Tutorial.Start()
 Extraction.Start()
 Contracts.Start()
 Goals.Start()
+ObjectiveChain.Start()
 OutpostBuilder.Start()
 Scanner.Start()
 Purchase.Start()
@@ -217,4 +211,4 @@ task.spawn(function()
 	end
 end)
 
-print("[RelicRush] server ready: six regions built, 18 services online, 12 plot slots.")
+print("[RelicRush] server ready: six regions built, 19 services online, 12 plot slots.")

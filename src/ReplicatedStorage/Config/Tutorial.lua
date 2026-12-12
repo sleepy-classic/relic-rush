@@ -1,50 +1,52 @@
 --!nocheck
--- Tutorial script. Seven steps, driven by server events so the tracker cannot
--- be advanced by the client alone.
+-- First-session tutorial. Six short steps, driven by server events so the
+-- tracker cannot be advanced by the client alone. Each step has one line of
+-- text and a target: a screen control the gold arrow points at, or "arden"
+-- for the ranger in the world.
 local Tutorial = {}
 
 Tutorial.steps = {
 	{
 		id = 1,
 		title = "Report In",
-		text = "Walk up to Ranger Arden at the outpost and use the Talk prompt.",
+		line = "Walk to Ranger Arden and use Talk.",
 		hook = "arrive",
+		target = "arden",
 	},
 	{
 		id = 2,
-		title = "Read the Board",
-		text = "Listen to Arden, then open the scanner panel at the bottom of the screen.",
+		title = "Read the Signal",
+		line = "Arden has a lead. The scanner is ready.",
 		hook = "talk",
+		target = "scan",
 	},
 	{
 		id = 3,
 		title = "First Sweep",
-		text = "Stand near a site marker and press SCAN. The needle shows signal strength.",
+		line = "Press SCAN near a site marker.",
 		hook = "scan",
+		target = "scan",
 	},
 	{
 		id = 4,
 		title = "Dig It Out",
-		text = "Press DIG at the site, then tap when the marker enters the amber window.",
+		line = "Press DIG, then tap in the amber band.",
 		hook = "extract",
+		target = "dig",
 	},
 	{
 		id = 5,
-		title = "Decide Its Fate",
-		text = "Sell, research or display the relic. Each choice gives something different.",
-		hook = "decide",
+		title = "Sell It",
+		line = "Press SELL to take the cash.",
+		hook = "sell",
+		target = "sell",
 	},
 	{
 		id = 6,
-		title = "Upgrade Your Kit",
-		text = "Open GEAR and buy one upgrade you can afford.",
-		hook = "upgrade",
-	},
-	{
-		id = 7,
-		title = "Open Creek Dig",
-		text = "Open MAP and unlock the Creek Dig zone south-east of the outpost.",
-		hook = "zone",
+		title = "Study A Relic",
+		line = "Study a relic or a project in LAB.",
+		hook = "research",
+		target = "lab",
 	},
 }
 

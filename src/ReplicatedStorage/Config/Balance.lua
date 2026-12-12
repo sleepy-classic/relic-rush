@@ -12,7 +12,7 @@ Balance.Players = {
 	max = 12,
 }
 Balance.StartingResearch = 0
-Balance.ProfileVersion = 4
+Balance.ProfileVersion = 5
 
 -- Stat breakdown. Every upgrade, research node and outpost station adds to
 -- these numbers; nothing is multiplied except the two explicit multipliers.

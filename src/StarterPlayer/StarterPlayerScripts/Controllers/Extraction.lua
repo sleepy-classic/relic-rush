@@ -99,9 +99,15 @@ local function feedbackFor(result)
 			widgets.feedback.Text = "CLEAN HIT"
 			widgets.feedback.TextColor3 = Theme.Color.Teal
 		end
+		if appRef.sound then
+			appRef.sound("hit")
+		end
 	else
 		widgets.feedback.Text = "MISSED THE WINDOW"
 		widgets.feedback.TextColor3 = Theme.Color.Danger
+		if appRef.sound then
+			appRef.sound("miss")
+		end
 	end
 end
 
@@ -223,6 +229,15 @@ function reveal(data)
 	widgets.sell.Text = "SELL"
 	confirmArmed = false
 	showRevealBars()
+	if appRef.sound then
+		appRef.sound("found")
+	end
+	-- Reveal flash. Reduced motion skips it completely.
+	local reduced = appRef.state and appRef.state.settings and appRef.state.settings.reducedMotion
+	if widgets.flash and not reduced then
+		widgets.flash.BackgroundTransparency = 0.62
+		TweenService:Create(widgets.flash, TweenInfo.new(0.30), { BackgroundTransparency = 1 }):Play()
+	end
 end
 
 local function close()
@@ -264,10 +279,19 @@ local function decide(choice)
 	end
 	if choice == "sell" then
 		appRef.toast("Sold for $" .. Util.formatCash(data.cash) .. ".", "success")
+		if appRef.sound then
+			appRef.sound("sell")
+		end
 	elseif choice == "research" then
 		appRef.toast("Studied for +" .. Util.formatNumber(data.research) .. " research.", "success")
+		if appRef.sound then
+			appRef.sound("study")
+		end
 	elseif choice == "display" then
 		appRef.toast("Displayed in slot " .. tostring(data.slot) .. ".", "success")
+		if appRef.sound then
+			appRef.sound("claim")
+		end
 	end
 	close()
 end
@@ -328,6 +352,14 @@ function Extraction.init(app)
 		BackgroundColor3 = Theme.Color.PanelAlt,
 		BorderSizePixel = 0,
 		Size = UDim2.new(1, 0, 0, 40),
+	})
+	widgets.flash = UIBuild.new("Frame", {
+		Parent = card,
+		BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 5,
 	})
 	UIBuild.text({
 		Parent = header,
@@ -614,22 +646,24 @@ function Extraction.init(app)
 
 	widgets.sell = UIBuild.button(widgets.revealFrame, "SELL", {
 		style = "primary",
-		size = UDim2.new(0.34, -14, 0, 54),
-		position = UDim2.fromOffset(12, 180),
-		height = 54,
+		size = UDim2.new(0.34, -14, 0, 56),
+		position = UDim2.fromOffset(12, 178),
+		height = 56,
 	})
 	widgets.research = UIBuild.button(widgets.revealFrame, "RESEARCH", {
 		style = "teal",
-		size = UDim2.new(0.34, -14, 0, 54),
-		position = UDim2.new(0.34, -2, 0, 180),
-		height = 54,
+		size = UDim2.new(0.34, -14, 0, 56),
+		position = UDim2.new(0.34, -2, 0, 178),
+		height = 56,
 	})
 	widgets.display = UIBuild.button(widgets.revealFrame, "DISPLAY", {
 		style = "ghost",
-		size = UDim2.new(0.34, -6, 0, 54),
-		position = UDim2.new(0.68, 0, 0, 180),
-		height = 54,
+		size = UDim2.new(0.34, -6, 0, 56),
+		position = UDim2.new(0.68, 0, 0, 178),
+		height = 56,
 	})
+	app.tutorialTargets.sell = widgets.sell
+	app.tutorialTargets.research = widgets.research
 	widgets.sell.Activated:Connect(function()
 		decide("sell")
 	end)
@@ -642,16 +676,16 @@ function Extraction.init(app)
 
 	widgets.keep = UIBuild.button(widgets.revealFrame, "KEEP IN BAG", {
 		style = "ghost",
-		size = UDim2.new(0.6, -12, 0, 38),
+		size = UDim2.new(0.6, -12, 0, 48),
 		position = UDim2.fromOffset(12, 244),
-		height = 38,
+		height = 48,
 		textSize = 11,
 	})
 	widgets.lock = UIBuild.button(widgets.revealFrame, "LOCK", {
 		style = "ghost",
-		size = UDim2.new(0.4, -12, 0, 38),
+		size = UDim2.new(0.4, -12, 0, 48),
 		position = UDim2.new(0.6, 0, 0, 244),
-		height = 38,
+		height = 48,
 		textSize = 11,
 	})
 	widgets.keep.Activated:Connect(close)

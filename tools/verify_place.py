@@ -307,6 +307,62 @@ def main():
         if not path.startswith("Workspace/Terrain/"):
             failures.append("Clouds instance is not under Workspace.Terrain: " + path)
 
+    # First-session polish and mobile feel. These are static, but they cover the
+    # rules that matter: a scrollable panel body on a 392x844 screen, six big
+    # bottom tabs, 56 px close control, the loading cover, one-line tutorial
+    # steps with an arrow target, a sub-2 second camera intro and built-in
+    # sounds only.
+    uibuild_source = tree.get("ReplicatedStorage/UIAssets/UIBuild", {}).get("source", "")
+    if "AutomaticCanvasSize = Enum.AutomaticSize.Y" not in uibuild_source or "Name = \"Body\"" not in uibuild_source:
+        failures.append("the panel body is not a self-sizing scrolling frame")
+    if "UISizeConstraint" not in uibuild_source or "MaxSize = Vector2.new(1040, 700)" not in uibuild_source:
+        failures.append("the panel card has no size cap for a 392x844 screen")
+    if "size = UDim2.fromOffset(96, 56)" not in uibuild_source:
+        failures.append("the panel close control is not a 56 px tap target")
+
+    renderers = re.findall(r"local function (render\w+)\(state\)", panels_source)
+    if len(renderers) != 8:
+        failures.append("expected eight panel renderers, found %d" % len(renderers))
+    for renderer in renderers:
+        block = re.search(r"local function %s\(state\)(.*?)\nend" % renderer, panels_source, re.S)
+        if not block or "panel.modal.body" not in block.group(1):
+            failures.append("%s does not render into the scrolling panel body" % renderer)
+
+    nav_block = re.search(r"local NAV = \{(.*?)\n\}", hud_source, re.S)
+    nav_items = len(re.findall(r'\{ id = ', nav_block.group(1))) if nav_block else 0
+    if nav_items != 6:
+        failures.append("bottom navigation must hold six tabs for 56 px targets, found %d" % nav_items)
+    if "Size = UDim2.new(1, -16, 0, 64)" not in hud_source:
+        failures.append("bottom navigation is not 64 px tall")
+
+    loading_source = tree.get("ReplicatedStorage/Client/Controllers/Loading", {}).get("source", "")
+    if "RELIC RUSH" not in loading_source:
+        failures.append("the loading screen is missing the game name")
+
+    camera_source = tree.get("ReplicatedStorage/Client/Controllers/CameraIntro", {}).get("source", "")
+    duration_match = re.search(r"local DURATION = ([\d.]+)", camera_source)
+    if not duration_match or float(duration_match.group(1)) >= 2:
+        failures.append("the first-join camera shot is not under two seconds")
+    if "reducedMotion" not in camera_source:
+        failures.append("the camera intro ignores reduced motion")
+
+    tutorial_source = tree.get("ReplicatedStorage/Config/Tutorial", {}).get("source", "")
+    step_lines = re.findall(r'line = "([^"]*)"', tutorial_source)
+    if len(step_lines) < 5:
+        failures.append("tutorial steps are missing their one-line text")
+    for line in step_lines:
+        if len(line) > 44:
+            failures.append("tutorial line is too long for one line: " + line)
+
+    for path, info in tree.items():
+        if info["class"] not in ("Script", "LocalScript", "ModuleScript"):
+            continue
+        if "rbxassetid://" in info["source"]:
+            failures.append("uploaded asset id in %s; use the built-in library" % path)
+    audio_source = tree.get("ReplicatedStorage/Shared/Audio", {}).get("source", "")
+    if audio_source.count("rbxasset://sounds/") < 6:
+        failures.append("the sound catalogue does not use the Roblox built-in library")
+
     checked, requires = walk_require_graph(tree, failures)
     print("require graph: %d modules, %d resolved requires" % (len(checked), requires))
 

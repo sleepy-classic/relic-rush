@@ -127,6 +127,9 @@ local App = {
 }
 
 App.ui = {}
+-- Screen controls the tutorial arrow can point at. Controllers fill this in.
+App.tutorialTargets = {}
+local appliedTextScale = nil
 
 local function playerGui()
 	local gui = App.player:WaitForChild("PlayerGui", 5)
@@ -282,19 +285,38 @@ function App.openPanel(name)
 end
 
 function App.start()
+	local Loading = require(script.Parent.Loading)
 	local HUD = require(script.Parent.HUD)
 	local Scanner = require(script.Parent.Scanner)
 	local Extraction = require(script.Parent.Extraction)
 	local Panels = require(script.Parent.Panels)
 	local WorldLabels = require(script.Parent.WorldLabels)
 	local PlayerLabels = require(script.Parent.PlayerLabels)
+	local TutorialGuide = require(script.Parent.TutorialGuide)
+	local CameraIntro = require(script.Parent.CameraIntro)
+	local Audio = require(script.Parent.Audio)
+	local TextScale = require(script.Parent.TextScale)
 
+	-- The cover goes up first, so the empty sky is never visible.
+	Loading.init(App)
 	HUD.init(App)
 	WorldLabels.init(App)
 	PlayerLabels.init(App)
 	Scanner.init(App)
 	Extraction.init(App)
 	Panels.init(App)
+	TextScale.init(App)
+	Audio.init(App)
+	TutorialGuide.init(App)
+	CameraIntro.init(App)
+
+	App.onState(function(state)
+		local scale = state.settings and state.settings.textScale
+		if scale ~= appliedTextScale then
+			appliedTextScale = scale
+			TextScale.apply(App.playerGui, state.settings)
+		end
+	end)
 
 	Net.Push.OnClientEvent:Connect(function(kind, payload)
 		if kind == "state" then
@@ -323,6 +345,8 @@ function App.start()
 			App.openPanel("ContractUI")
 		elseif key == Enum.KeyCode.P then
 			App.openPanel("ProfileUI")
+		elseif key == Enum.KeyCode.S then
+			App.openPanel("SettingsUI")
 		elseif key == Enum.KeyCode.Escape then
 			App.closePanel()
 		end
@@ -349,6 +373,150 @@ return App
           </Properties>
         </Item>
         <Item class="ModuleScript" referent="9">
+          <Properties>
+            <string name="Name">Audio</string>
+            <string name="Source"><![CDATA[--!nocheck
+-- Audio: short, quiet interface sounds from the Roblox built-in library. The
+-- mute setting lives in the profile and is checked on every play.
+local SoundService = game:GetService("SoundService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Cues = require(ReplicatedStorage.Shared.Audio)
+
+local Audio = {}
+
+local enabled = true
+local folder = nil
+local lastPlay = {}
+local lastEventKey = nil
+
+local function now()
+	return os.clock()
+end
+
+function Audio.setEnabled(value)
+	enabled = value == true
+end
+
+function Audio.play(name)
+	if not enabled or not folder then
+		return false
+	end
+	local cue = Cues.cue(name)
+	if not cue then
+		return false
+	end
+	-- Thin rate limit so a burst of taps cannot stack the same cue.
+	local stamp = now()
+	if lastPlay[name] and stamp - lastPlay[name] < 0.05 then
+		return false
+	end
+	lastPlay[name] = stamp
+	local sound = Instance.new("Sound")
+	sound.Name = "Cue_" .. name
+	sound.SoundId = cue.id
+	sound.Volume = math.min(Cues.maxVolume, cue.volume or 0.1)
+	sound.PlaybackSpeed = cue.pitch or 1
+	sound.Parent = folder
+	sound:Play()
+	task.delay(3, function()
+		sound:Destroy()
+	end)
+	return true
+end
+
+function Audio.init(app)
+	folder = Instance.new("Folder")
+	folder.Name = "RelicRushCues"
+	folder.Parent = SoundService
+	app.sound = Audio.play
+	app.onState(function(state)
+		Audio.setEnabled(Cues.shouldPlay(state and state.settings))
+		-- Event start: the id and cycle pair changes once per event run.
+		local event = state and state.event
+		if event and event.active then
+			local key = tostring(event.id) .. ":" .. tostring(event.cycleKey)
+			if key ~= lastEventKey then
+				lastEventKey = key
+				Audio.play("event")
+			end
+		end
+	end)
+end
+
+return Audio
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="10">
+          <Properties>
+            <string name="Name">CameraIntro</string>
+            <string name="Source"><![CDATA[--!nocheck
+-- CameraIntro: a short first-join shot of the outpost door that eases back to
+-- the character in 1.4 seconds. Reduced motion skips it. After the shot the
+-- normal Roblox camera takes over, so walking near the building keeps the
+-- standard smooth follow.
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
+
+local CameraIntro = {}
+
+local DURATION = 1.4
+
+function CameraIntro.init(app)
+	local player = Players.LocalPlayer
+	local camera = Workspace.CurrentCamera
+	if not camera then
+		return
+	end
+
+	task.spawn(function()
+		-- Wait for the first state so a reduced-motion player never sees it.
+		for _ = 1, 40 do
+			if app.ready and app.state then
+				break
+			end
+			task.wait(0.1)
+		end
+		local settings = (app.state and app.state.settings) or {}
+		if settings.reducedMotion then
+			return
+		end
+		local character = player.Character or player.CharacterAdded:Wait()
+		local root = character:WaitForChild("HumanoidRootPart", 6)
+		local humanoid = character:FindFirstChildOfClass("Humanoid")
+		if not root or not humanoid then
+			return
+		end
+
+		-- The character spawns facing the outpost door, so the shot looks forward
+		-- from behind the character and shows the building, then settles behind.
+		local door = root.Position + root.CFrame.LookVector * 46 + Vector3.new(0, 12, 0)
+		local startCFrame = CFrame.lookAt(root.Position - root.CFrame.LookVector * 24 + Vector3.new(0, 15, 0), door)
+		local finishCFrame = CFrame.lookAt(root.Position - root.CFrame.LookVector * 15 + Vector3.new(0, 8, 0), root.Position + Vector3.new(0, 1, 0))
+
+		camera.CameraType = Enum.CameraType.Scriptable
+		camera.CFrame = startCFrame
+		local tween = TweenService:Create(
+			camera,
+			TweenInfo.new(DURATION, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ CFrame = finishCFrame }
+		)
+		tween:Play()
+		task.wait(DURATION + 0.05)
+		camera.CameraType = Enum.CameraType.Custom
+		camera.CameraSubject = humanoid
+		-- A small distance keeps the character readable and the door in frame.
+		player.CameraMaxZoomDistance = math.max(player.CameraMaxZoomDistance, 24)
+	end)
+end
+
+return CameraIntro
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="11">
           <Properties>
             <string name="Name">Extraction</string>
             <string name="Source"><![CDATA[--!nocheck
@@ -452,9 +620,15 @@ local function feedbackFor(result)
 			widgets.feedback.Text = "CLEAN HIT"
 			widgets.feedback.TextColor3 = Theme.Color.Teal
 		end
+		if appRef.sound then
+			appRef.sound("hit")
+		end
 	else
 		widgets.feedback.Text = "MISSED THE WINDOW"
 		widgets.feedback.TextColor3 = Theme.Color.Danger
+		if appRef.sound then
+			appRef.sound("miss")
+		end
 	end
 end
 
@@ -576,6 +750,15 @@ function reveal(data)
 	widgets.sell.Text = "SELL"
 	confirmArmed = false
 	showRevealBars()
+	if appRef.sound then
+		appRef.sound("found")
+	end
+	-- Reveal flash. Reduced motion skips it completely.
+	local reduced = appRef.state and appRef.state.settings and appRef.state.settings.reducedMotion
+	if widgets.flash and not reduced then
+		widgets.flash.BackgroundTransparency = 0.62
+		TweenService:Create(widgets.flash, TweenInfo.new(0.30), { BackgroundTransparency = 1 }):Play()
+	end
 end
 
 local function close()
@@ -617,10 +800,19 @@ local function decide(choice)
 	end
 	if choice == "sell" then
 		appRef.toast("Sold for $" .. Util.formatCash(data.cash) .. ".", "success")
+		if appRef.sound then
+			appRef.sound("sell")
+		end
 	elseif choice == "research" then
 		appRef.toast("Studied for +" .. Util.formatNumber(data.research) .. " research.", "success")
+		if appRef.sound then
+			appRef.sound("study")
+		end
 	elseif choice == "display" then
 		appRef.toast("Displayed in slot " .. tostring(data.slot) .. ".", "success")
+		if appRef.sound then
+			appRef.sound("claim")
+		end
 	end
 	close()
 end
@@ -681,6 +873,14 @@ function Extraction.init(app)
 		BackgroundColor3 = Theme.Color.PanelAlt,
 		BorderSizePixel = 0,
 		Size = UDim2.new(1, 0, 0, 40),
+	})
+	widgets.flash = UIBuild.new("Frame", {
+		Parent = card,
+		BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Size = UDim2.fromScale(1, 1),
+		ZIndex = 5,
 	})
 	UIBuild.text({
 		Parent = header,
@@ -967,22 +1167,24 @@ function Extraction.init(app)
 
 	widgets.sell = UIBuild.button(widgets.revealFrame, "SELL", {
 		style = "primary",
-		size = UDim2.new(0.34, -14, 0, 54),
-		position = UDim2.fromOffset(12, 180),
-		height = 54,
+		size = UDim2.new(0.34, -14, 0, 56),
+		position = UDim2.fromOffset(12, 178),
+		height = 56,
 	})
 	widgets.research = UIBuild.button(widgets.revealFrame, "RESEARCH", {
 		style = "teal",
-		size = UDim2.new(0.34, -14, 0, 54),
-		position = UDim2.new(0.34, -2, 0, 180),
-		height = 54,
+		size = UDim2.new(0.34, -14, 0, 56),
+		position = UDim2.new(0.34, -2, 0, 178),
+		height = 56,
 	})
 	widgets.display = UIBuild.button(widgets.revealFrame, "DISPLAY", {
 		style = "ghost",
-		size = UDim2.new(0.34, -6, 0, 54),
-		position = UDim2.new(0.68, 0, 0, 180),
-		height = 54,
+		size = UDim2.new(0.34, -6, 0, 56),
+		position = UDim2.new(0.68, 0, 0, 178),
+		height = 56,
 	})
+	app.tutorialTargets.sell = widgets.sell
+	app.tutorialTargets.research = widgets.research
 	widgets.sell.Activated:Connect(function()
 		decide("sell")
 	end)
@@ -995,16 +1197,16 @@ function Extraction.init(app)
 
 	widgets.keep = UIBuild.button(widgets.revealFrame, "KEEP IN BAG", {
 		style = "ghost",
-		size = UDim2.new(0.6, -12, 0, 38),
+		size = UDim2.new(0.6, -12, 0, 48),
 		position = UDim2.fromOffset(12, 244),
-		height = 38,
+		height = 48,
 		textSize = 11,
 	})
 	widgets.lock = UIBuild.button(widgets.revealFrame, "LOCK", {
 		style = "ghost",
-		size = UDim2.new(0.4, -12, 0, 38),
+		size = UDim2.new(0.4, -12, 0, 48),
 		position = UDim2.new(0.6, 0, 0, 244),
-		height = 38,
+		height = 48,
 		textSize = 11,
 	})
 	widgets.keep.Activated:Connect(close)
@@ -1045,7 +1247,7 @@ return Extraction
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="10">
+        <Item class="ModuleScript" referent="12">
           <Properties>
             <string name="Name">HUD</string>
             <string name="Source"><![CDATA[--!nocheck
@@ -1066,6 +1268,8 @@ local widgets = {}
 local toasts = {}
 local toastHost = nil
 
+-- Six tabs, so every tap target stays at least 56 px wide on a 392 px
+-- phone. Profile and Settings open from the outpost panel and from P and S.
 local NAV = {
 	{ id = "MapUI", label = "MAP" },
 	{ id = "CatalogueUI", label = "RELICS" },
@@ -1073,8 +1277,6 @@ local NAV = {
 	{ id = "ResearchUI", label = "LAB" },
 	{ id = "OutpostUI", label = "BASE" },
 	{ id = "ContractUI", label = "JOBS" },
-	{ id = "ProfileUI", label = "PROFILE" },
-	{ id = "SettingsUI", label = "SETTINGS" },
 }
 
 local function pill(parent, caption, accent, width, order)
@@ -1285,15 +1487,15 @@ function HUD.init(app)
 		TextSize = 11,
 		TextColor3 = Theme.Color.TextMuted,
 		Position = UDim2.fromOffset(12, 40),
-		Size = UDim2.new(1, -100, 0, 34),
+		Size = UDim2.new(1, -104, 0, 30),
 		TextWrapped = true,
 		TextYAlignment = Enum.TextYAlignment.Top,
 	})
 	widgets.skip = UIBuild.button(tracker, "SKIP", {
 		style = "ghost",
-		size = UDim2.fromOffset(66, 24),
-		position = UDim2.new(1, -76, 0, 8),
-		textSize = 9,
+		size = UDim2.fromOffset(78, 56),
+		position = UDim2.new(1, -90, 0, 8),
+		textSize = 10,
 	})
 	widgets.skip.Activated:Connect(function()
 		app.request("Tutorial", { command = "skip" })
@@ -1305,7 +1507,7 @@ function HUD.init(app)
 		Name = "Nav",
 		AnchorPoint = Vector2.new(0.5, 1),
 		Position = UDim2.new(0.5, 0, 1, -8),
-		Size = UDim2.new(1, -16, 0, 58),
+		Size = UDim2.new(1, -16, 0, 64),
 		BackgroundColor3 = Theme.Color.Base,
 		BackgroundTransparency = 0.06,
 		BorderSizePixel = 0,
@@ -1313,11 +1515,12 @@ function HUD.init(app)
 	UIBuild.corner(nav, Theme.Radius.Card)
 	UIBuild.stroke(nav, Theme.Color.LineSoft, 1)
 	local grid = Instance.new("UIGridLayout")
-	grid.CellSize = UDim2.new(1 / #NAV, -8, 1, -8)
-	grid.CellPadding = UDim2.fromOffset(8, 8)
+	grid.CellSize = UDim2.new(1 / #NAV, -6, 1, -8)
+	grid.CellPadding = UDim2.fromOffset(6, 8)
 	grid.SortOrder = Enum.SortOrder.LayoutOrder
 	grid.Parent = nav
 
+	app.tutorialTargets = app.tutorialTargets or {}
 	for index, item in ipairs(NAV) do
 		local button = UIBuild.button(nav, item.label, {
 			style = "ghost",
@@ -1328,7 +1531,9 @@ function HUD.init(app)
 		button.Activated:Connect(function()
 			app.openPanel(item.id)
 		end)
+		app.tutorialTargets[item.id] = button
 	end
+	app.tutorialTargets.lab = app.tutorialTargets.ResearchUI
 
 	-- Toast host ------------------------------------------------------------
 	toastHost = UIBuild.new("Frame", {
@@ -1417,17 +1622,27 @@ function HUD.update(state)
 	local carry = state.derived and state.derived.carry or 8
 	widgets.bag.value.Text = string.format("%d/%d", #(state.inventory or {}), carry)
 
+	-- One card in one place: the tutorial while it runs, then the always-on
+	-- objective chain. One line of text each, so the HUD stays readable.
 	local tutorial = state.tutorial or {}
-	if tutorial.done then
-		widgets.tracker.Visible = false
-	else
+	local objective = state.objective
+	if not tutorial.done then
 		widgets.tracker.Visible = true
+		widgets.skip.Visible = true
 		local step = Tutorial.steps[tutorial.step]
 		if step then
 			widgets.stepCounter.Text = string.format("STEP %d OF %d", step.id, #Tutorial.steps)
 			widgets.stepTitle.Text = step.title
-			widgets.stepText.Text = step.text
+			widgets.stepText.Text = step.line or step.text
 		end
+	elseif objective and not objective.done then
+		widgets.tracker.Visible = true
+		widgets.skip.Visible = false
+		widgets.stepCounter.Text = string.format("OBJECTIVE %d OF %d · +$%s", objective.index, objective.total, Util.formatNumber((objective.reward and objective.reward.cash) or 0))
+		widgets.stepTitle.Text = objective.title
+		widgets.stepText.Text = objective.text
+	else
+		widgets.tracker.Visible = false
 	end
 end
 
@@ -1435,7 +1650,118 @@ return HUD
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="11">
+        <Item class="ModuleScript" referent="13">
+          <Properties>
+            <string name="Name">Loading</string>
+            <string name="Source"><![CDATA[--!nocheck
+-- Loading: a plain cover with the game name, shown until the first server
+-- state arrives. The player never sees an empty sky or a half-built HUD.
+local TweenService = game:GetService("TweenService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Theme = require(ReplicatedStorage.Shared.Theme)
+local UIBuild = require(ReplicatedStorage.UIAssets.UIBuild)
+
+local Loading = {}
+
+local gui = nil
+local shownAt = 0
+
+local function hide()
+	if not gui then
+		return
+	end
+	local cover = gui
+	gui = nil
+	TweenService:Create(cover, TweenInfo.new(0.35), { BackgroundTransparency = 1 }):Play()
+	for _, child in ipairs(cover:GetDescendants()) do
+		if child:IsA("TextLabel") then
+			TweenService:Create(child, TweenInfo.new(0.30), { TextTransparency = 1 }):Play()
+		elseif child:IsA("Frame") then
+			TweenService:Create(child, TweenInfo.new(0.30), { BackgroundTransparency = 1 }):Play()
+		end
+	end
+	task.delay(0.5, function()
+		if cover.Parent then
+			cover:Destroy()
+		end
+	end)
+end
+
+function Loading.init(app)
+	gui = Instance.new("ScreenGui")
+	gui.Name = "LoadingUI"
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.DisplayOrder = 60
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.Parent = app.playerGui
+	shownAt = os.clock()
+
+	local cover = UIBuild.new("Frame", {
+		Parent = gui,
+		Name = "Cover",
+		BackgroundColor3 = Theme.Color.Void,
+		BackgroundTransparency = 0,
+		BorderSizePixel = 0,
+		Size = UDim2.fromScale(1, 1),
+	})
+	UIBuild.new("Frame", {
+		Parent = cover,
+		BackgroundColor3 = Theme.Color.Amber,
+		BorderSizePixel = 0,
+		Size = UDim2.new(0, 44, 0, 3),
+		Position = UDim2.new(0.5, -22, 0.5, -62),
+	})
+	UIBuild.text({
+		Parent = cover,
+		Text = "RELIC RUSH",
+		Font = Theme.Font.Display,
+		TextSize = 34,
+		TextColor3 = Theme.Color.Text,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Position = UDim2.new(0, 0, 0.5, -52),
+		Size = UDim2.new(1, 0, 0, 44),
+	})
+	UIBuild.text({
+		Parent = cover,
+		Text = "PREPARING YOUR EXPEDITION",
+		TextSize = 11,
+		TextColor3 = Theme.Color.Teal,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Position = UDim2.new(0, 0, 0.5, -4),
+		Size = UDim2.new(1, 0, 0, 18),
+	})
+	local hint = UIBuild.text({
+		Parent = cover,
+		Text = "Loading your profile...",
+		TextSize = 10,
+		TextColor3 = Theme.Color.TextDim,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Position = UDim2.new(0, 0, 0.5, 14),
+		Size = UDim2.new(1, 0, 0, 18),
+	})
+
+	-- If the profile is slow, say so instead of leaving a silent screen.
+	task.spawn(function()
+		while gui do
+			task.wait(1)
+			if gui and os.clock() - shownAt > 4 then
+				hint.Text = "Still loading. The server is busy."
+			end
+		end
+	end)
+
+	app.onState(function()
+		hide()
+	end)
+end
+
+return Loading
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="14">
           <Properties>
             <string name="Name">Panels</string>
             <string name="Source"><![CDATA[--!nocheck
@@ -1461,6 +1787,7 @@ local Outpost = require(ReplicatedStorage.Config.Outpost)
 local Balance = require(ReplicatedStorage.Config.Balance)
 local Tutorial = require(ReplicatedStorage.Config.Tutorial)
 local PrestigeMath = require(ReplicatedStorage.Shared.Prestige)
+local Settings = require(ReplicatedStorage.Shared.Settings)
 
 local Panels = {}
 
@@ -2142,7 +2469,10 @@ local function renderEquipment(state)
 						height = 38,
 					})
 					buy.Activated:Connect(function()
-						appRef.request("BuyEquipment", { id = def.id })
+						local ok = appRef.request("BuyEquipment", { id = def.id })
+						if ok and appRef.sound then
+							appRef.sound("upgrade")
+						end
 					end)
 				end
 			end
@@ -2220,6 +2550,32 @@ local function renderOutpost(state)
 	local stats = state.derived or {}
 	panel.modal.subtitle.Text = string.format("Cash $%s · display slots %d · %d relics on display",
 		Util.formatCash(state.cash), stats.museumSlots or 0, #(state.museum or {}))
+
+	-- Profile and Settings sit here now: six bottom tabs keep every tap target
+	-- at least 56 px wide on a phone.
+	local quick = UIBuild.new("Frame", {
+		Parent = body,
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, 56),
+	})
+	local profileButton = UIBuild.button(quick, "Profile", {
+		style = "ghost",
+		size = UDim2.new(0.5, -4, 0, 56),
+		position = UDim2.fromOffset(0, 0),
+		height = 56,
+	})
+	profileButton.Activated:Connect(function()
+		appRef.openPanel("ProfileUI")
+	end)
+	local settingsButton = UIBuild.button(quick, "Settings", {
+		style = "ghost",
+		size = UDim2.new(0.5, -4, 0, 56),
+		position = UDim2.new(0.5, 4, 0, 0),
+		height = 56,
+	})
+	settingsButton.Activated:Connect(function()
+		appRef.openPanel("SettingsUI")
+	end)
 
 	section(body, "Stations", "Each level applies its bonus immediately and changes the model on your plot.")
 	for _, id in ipairs(Outpost.order) do
@@ -2401,7 +2757,10 @@ local function renderGoalSection(body, title, subtitle, list, period)
 				textSize = 11,
 			})
 			claim.Activated:Connect(function()
-				appRef.request("ClaimGoal", { period = period, id = goal.id })
+				local ok = appRef.request("ClaimGoal", { period = period, id = goal.id })
+				if ok and appRef.sound then
+					appRef.sound("claim")
+				end
 			end)
 		else
 			UIBuild.chip(row, "IN PROGRESS", Theme.Color.TealDim, {
@@ -2545,7 +2904,10 @@ local function renderContracts(state)
 					height = 36,
 				})
 				claim.Activated:Connect(function()
-					appRef.request("ClaimContract", { index = index })
+					local ok = appRef.request("ClaimContract", { index = index })
+					if ok and appRef.sound then
+						appRef.sound("claim")
+					end
 				end)
 			else
 				local abandon = UIBuild.button(row, "Abandon", {
@@ -2948,8 +3310,41 @@ local function renderSettings(state)
 		end)
 	end
 
+	toggle("muted", "Sound", "Quiet interface sounds for digs, finds, sales, upgrades and events.")
+	toggle("reducedMotion", "Reduced motion", "Skips the camera intro and the reveal flash, and turns off the pop animations.")
 	toggle("simplifiedExtraction", "Simplified extraction", "Two rounds instead of three, a wider window and a slower marker. Rewards are unchanged.")
-	toggle("reducedMotion", "Reduced motion", "Skips the reveal flash and shortens transitions.")
+
+	section(body, "Text size", "Saved with your profile and applied to every screen.")
+	local scaleName = (state.settings and state.settings.textScale) or "default"
+	local sizeRow = card(body, 74)
+	UIBuild.text({
+		Parent = sizeRow,
+		Text = "TEXT SIZE",
+		Font = Theme.Font.Display,
+		TextSize = 12,
+		TextColor3 = Theme.Color.Text,
+		Position = UDim2.fromOffset(12, 8),
+		Size = UDim2.new(1, -150, 0, 18),
+	})
+	UIBuild.text({
+		Parent = sizeRow,
+		Text = "Small, default or large. Every label follows your choice.",
+		TextSize = 9,
+		TextColor3 = Theme.Color.TextMuted,
+		Position = UDim2.fromOffset(12, 26),
+		Size = UDim2.new(1, -150, 0, 34),
+		TextWrapped = true,
+	})
+	local sizeButton = UIBuild.button(sizeRow, Settings.label(scaleName), {
+		style = "ghost",
+		size = UDim2.fromOffset(96, 56),
+		position = UDim2.new(1, -108, 0, 9),
+		height = 56,
+		textSize = 11,
+	})
+	sizeButton.Activated:Connect(function()
+		appRef.request("Settings", { key = "textScale", value = Settings.nextScale(scaleName) })
+	end)
 
 	section(body, "Tutorial", "Both options are safe to use at any time.")
 	local replay = UIBuild.button(body, "Replay tutorial", { style = "ghost", height = 42 })
@@ -2970,7 +3365,7 @@ local function renderSettings(state)
 	})
 	UIBuild.text({
 		Parent = help,
-		Text = "Touch: tap any button, tap the TAP bar during extraction.\nKeyboard: M map · C relics · E gear · R research · O outpost · K contracts · P profile · Space taps during extraction.\nGamepad: D-pad or stick selects, (A) taps during extraction.",
+		Text = "Touch: tap any button, tap the TAP bar during extraction.\nKeyboard: M map · C relics · E gear · R research · O outpost · K contracts · P profile · S settings · Space taps during extraction.\nGamepad: D-pad or stick selects, (A) taps during extraction.",
 		TextSize = 9,
 		TextColor3 = Theme.Color.TextMuted,
 		Position = UDim2.fromOffset(12, 28),
@@ -3009,7 +3404,7 @@ return Panels
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="12">
+        <Item class="ModuleScript" referent="15">
           <Properties>
             <string name="Name">PlayerLabels</string>
             <string name="Source"><![CDATA[--!nocheck
@@ -3180,7 +3575,7 @@ return PlayerLabels
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="13">
+        <Item class="ModuleScript" referent="16">
           <Properties>
             <string name="Name">Scanner</string>
             <string name="Source"><![CDATA[--!nocheck
@@ -3252,6 +3647,9 @@ local function scan()
 	if not ok or not data then
 		return
 	end
+	if appRef.sound then
+		appRef.sound("scan")
+	end
 	widgets.feedback.Text = string.format("SIGNAL LOCKED · %s", string.upper(data.site.typeName or "SITE"))
 	widgets.feedback.TextColor3 = Theme.Color.Success
 	task.delay(2.5, function()
@@ -3295,8 +3693,8 @@ function Scanner.init(app)
 		Parent = root,
 		Name = "ScannerPanel",
 		AnchorPoint = Vector2.new(1, 1),
-		Position = UDim2.new(1, -8, 1, -74),
-		Size = UDim2.fromOffset(304, 148),
+		Position = UDim2.new(1, -8, 1, -82),
+		Size = UDim2.fromOffset(304, 168),
 		BackgroundColor3 = Theme.Color.Panel,
 		BackgroundTransparency = 0.03,
 		BorderSizePixel = 0,
@@ -3395,22 +3793,25 @@ function Scanner.init(app)
 		Position = UDim2.fromOffset(0, 0),
 	})
 
+	-- Both action buttons are 56 px tall, the smallest comfortable touch target.
 	widgets.scan = UIBuild.button(panel, "SCAN", {
 		style = "primary",
-		size = UDim2.new(0.56, -16, 0, 38),
-		position = UDim2.fromOffset(12, 106),
-		height = 38,
+		size = UDim2.new(0.56, -16, 0, 56),
+		position = UDim2.fromOffset(12, 102),
+		height = 56,
 	})
 	widgets.dig = UIBuild.button(panel, "DIG", {
 		style = "teal",
-		size = UDim2.new(0.44, -12, 0, 38),
-		position = UDim2.new(0.56, -4, 0, 106),
-		height = 38,
+		size = UDim2.new(0.44, -12, 0, 56),
+		position = UDim2.new(0.56, -4, 0, 102),
+		height = 56,
 	})
 	widgets.dig.Visible = false
 
 	widgets.scan.Activated:Connect(scan)
 	widgets.dig.Activated:Connect(dig)
+	app.tutorialTargets.scan = widgets.scan
+	app.tutorialTargets.dig = widgets.dig
 
 	-- Give a controller something selected as soon as the UI loads.
 	if UserInputService.GamepadEnabled then
@@ -3534,7 +3935,227 @@ return Scanner
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="14">
+        <Item class="ModuleScript" referent="17">
+          <Properties>
+            <string name="Name">TextScale</string>
+            <string name="Source"><![CDATA[--!nocheck
+-- TextScale: applies the saved text size to every label in the PlayerGui and
+-- keeps new labels at the chosen size. The base size is stored once per
+-- instance, so switching back and forth never drifts.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Settings = require(ReplicatedStorage.Shared.Settings)
+
+local TextScale = {}
+
+local current = 1
+local playerGui = nil
+
+local function applyToObject(object)
+	if not (object:IsA("TextLabel") or object:IsA("TextButton")) then
+		return
+	end
+	local base = object:GetAttribute("BaseTextSize")
+	if not base then
+		base = object.TextSize
+		object:SetAttribute("BaseTextSize", base)
+	end
+	object.TextSize = math.max(8, math.floor(base * current + 0.5))
+end
+
+function TextScale.apply(target, settings)
+	playerGui = target
+	current = Settings.scale(settings)
+	for _, object in ipairs(playerGui:GetDescendants()) do
+		applyToObject(object)
+	end
+end
+
+function TextScale.setScale(value)
+	current = math.clamp(tonumber(value) or 1, 0.8, 1.4)
+	if playerGui then
+		for _, object in ipairs(playerGui:GetDescendants()) do
+			applyToObject(object)
+		end
+	end
+end
+
+function TextScale.init(app)
+	playerGui = app.playerGui
+	playerGui.DescendantAdded:Connect(function(object)
+		task.defer(applyToObject, object)
+	end)
+end
+
+return TextScale
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="18">
+          <Properties>
+            <string name="Name">TutorialGuide</string>
+            <string name="Source"><![CDATA[--!nocheck
+-- TutorialGuide: one gold arrow that points at the control or the person the
+-- current tutorial step talks about. The text lives in the HUD tracker, so the
+-- guide never covers the HUD and never blocks a tap.
+local GuiService = game:GetService("GuiService")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Theme = require(ReplicatedStorage.Shared.Theme)
+local UIBuild = require(ReplicatedStorage.UIAssets.UIBuild)
+local Tutorial = require(ReplicatedStorage.Config.Tutorial)
+
+local TutorialGuide = {}
+
+local appRef = nil
+local frame = nil
+local glyph = nil
+local caption = nil
+local elapsed = 0
+
+local function ardenPoint()
+	local npc = Workspace:FindFirstChild("RangerArden", true)
+	if not npc then
+		return nil
+	end
+	local part = npc:FindFirstChild("Head")
+	if not part and npc:IsA("BasePart") then
+		part = npc
+	elseif not part and npc:IsA("Model") then
+		part = npc.PrimaryPart or npc:FindFirstChildWhichIsA("BasePart")
+	end
+	if not part then
+		return nil
+	end
+	local camera = Workspace.CurrentCamera
+	if not camera then
+		return nil
+	end
+	local point, onScreen = camera:WorldToViewportPoint(part.Position + Vector3.new(0, 2.2, 0))
+	if not onScreen then
+		return nil
+	end
+	local inset = GuiService:GetGuiInset()
+	return Vector2.new(point.X - inset.X, point.Y - inset.Y)
+end
+
+local function controlPoint(kind)
+	local target = appRef.tutorialTargets and appRef.tutorialTargets[kind]
+	if not target or target.AbsoluteSize.X <= 0 then
+		return nil
+	end
+	-- A control inside a closed panel or a hidden card is not on screen.
+	local node = target
+	while node and node ~= appRef.playerGui do
+		if node:IsA("GuiObject") and node.Visible == false then
+			return nil
+		end
+		node = node.Parent
+	end
+	return target.AbsolutePosition + target.AbsoluteSize * 0.5
+end
+
+local function place(point, label, below)
+	local viewport = Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize or Vector2.new(392, 844)
+	local width = 180
+	local x = math.clamp(point.X, width / 2 + 6, viewport.X - width / 2 - 6)
+	if below then
+		frame.AnchorPoint = Vector2.new(0.5, 0)
+		frame.Position = UDim2.fromOffset(x, point.Y + 18)
+		glyph.Text = "▲"
+		glyph.Position = UDim2.fromOffset(0, 22)
+		caption.Position = UDim2.fromOffset(0, 0)
+	else
+		frame.AnchorPoint = Vector2.new(0.5, 1)
+		frame.Position = UDim2.fromOffset(x, math.max(96, point.Y - 16))
+		glyph.Text = "▼"
+		glyph.Position = UDim2.fromOffset(0, 0)
+		caption.Position = UDim2.fromOffset(0, 30)
+	end
+	caption.Text = string.upper(label)
+	frame.Visible = true
+end
+
+local function update()
+	local state = appRef.state
+	if not state or not state.tutorial or state.tutorial.done then
+		frame.Visible = false
+		return
+	end
+	local step = Tutorial.steps[state.tutorial.step]
+	if not step or not step.target then
+		frame.Visible = false
+		return
+	end
+	local point = nil
+	if step.target == "arden" then
+		point = ardenPoint()
+	else
+		point = controlPoint(step.target)
+	end
+	if not point then
+		frame.Visible = false
+		return
+	end
+	local below = point.Y < 140
+	local label = step.target == "arden" and "Ranger Arden" or step.title
+	place(point, label, below)
+end
+
+function TutorialGuide.init(app)
+	appRef = app
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "TutorialUI"
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.DisplayOrder = 4
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.Parent = app.playerGui
+
+	frame = UIBuild.new("Frame", {
+		Parent = gui,
+		Name = "Arrow",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromOffset(180, 48),
+		Visible = false,
+	})
+	glyph = UIBuild.text({
+		Parent = frame,
+		Text = "▼",
+		Font = Theme.Font.Display,
+		TextSize = 26,
+		TextColor3 = Theme.Color.Amber,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		Size = UDim2.new(1, 0, 0, 30),
+	})
+	caption = UIBuild.text({
+		Parent = frame,
+		Text = "",
+		TextSize = 10,
+		TextColor3 = Theme.Color.Amber,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Size = UDim2.new(1, 0, 0, 14),
+	})
+
+	RunService.Heartbeat:Connect(function(delta)
+		elapsed = elapsed + delta
+		if elapsed < 0.1 then
+			return
+		end
+		elapsed = 0
+		update()
+	end)
+end
+
+return TutorialGuide
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="19">
           <Properties>
             <string name="Name">WorldLabels</string>
             <string name="Source"><![CDATA[--!nocheck
@@ -3745,11 +4366,11 @@ return WorldLabels
         </Item>
       </Item>
     </Item>
-    <Item class="Folder" referent="15">
+    <Item class="Folder" referent="20">
       <Properties>
         <string name="Name">Config</string>
       </Properties>
-      <Item class="ModuleScript" referent="16">
+      <Item class="ModuleScript" referent="21">
         <Properties>
           <string name="Name">Balance</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -3766,7 +4387,7 @@ Balance.Players = {
 	max = 12,
 }
 Balance.StartingResearch = 0
-Balance.ProfileVersion = 4
+Balance.ProfileVersion = 5
 
 -- Stat breakdown. Every upgrade, research node and outpost station adds to
 -- these numbers; nothing is multiplied except the two explicit multipliers.
@@ -3887,7 +4508,7 @@ return Balance
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="17">
+      <Item class="ModuleScript" referent="22">
         <Properties>
           <string name="Name">Contracts</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -4155,7 +4776,7 @@ return Contracts
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="18">
+      <Item class="ModuleScript" referent="23">
         <Properties>
           <string name="Name">Equipment</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -4360,7 +4981,7 @@ return Equipment
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="19">
+      <Item class="ModuleScript" referent="24">
         <Properties>
           <string name="Name">Events</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -4431,7 +5052,7 @@ return Events
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="20">
+      <Item class="ModuleScript" referent="25">
         <Properties>
           <string name="Name">Goals</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -4487,7 +5108,66 @@ return Goals
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="21">
+      <Item class="ModuleScript" referent="26">
+        <Properties>
+          <string name="Name">Objectives</string>
+          <string name="Source"><![CDATA[--!nocheck
+-- Objective chain: one small goal is always on screen. Each step advances by
+-- itself when the player does the thing, and pays a tiny reward once.
+local Objectives = {}
+
+Objectives.steps = {
+	{
+		id = "obj_survey",
+		title = "Survey a site",
+		text = "Stand near a site and press SCAN.",
+		kind = "scan",
+		reward = { cash = 40, research = 4 },
+	},
+	{
+		id = "obj_find",
+		title = "Find your first relic",
+		text = "Press DIG at your site, then finish the dig.",
+		kind = "relic",
+		reward = { cash = 60, research = 6 },
+	},
+	{
+		id = "obj_sell",
+		title = "Sell a relic",
+		text = "Use SELL on the relic card to take the cash.",
+		kind = "sell",
+		reward = { cash = 80, research = 8 },
+	},
+	{
+		id = "obj_study",
+		title = "Unlock Research",
+		text = "Open LAB and research a relic or a project.",
+		kind = "research",
+		reward = { cash = 80, research = 10 },
+	},
+	{
+		id = "obj_zone",
+		title = "Open the Creek",
+		text = "Open MAP and unlock the Creek Dig zone.",
+		kind = "zone",
+		reward = { cash = 100, research = 10 },
+	},
+	{
+		id = "obj_gear",
+		title = "Upgrade your kit",
+		text = "Open GEAR and buy one upgrade.",
+		kind = "upgrade",
+		reward = { cash = 120, research = 12 },
+	},
+}
+
+Objectives.finishReward = { cash = 150, research = 15 }
+
+return Objectives
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="27">
         <Properties>
           <string name="Name">Outpost</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -4616,7 +5296,7 @@ return Outpost
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="22">
+      <Item class="ModuleScript" referent="28">
         <Properties>
           <string name="Name">Prestige</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -4669,7 +5349,7 @@ return Prestige
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="23">
+      <Item class="ModuleScript" referent="29">
         <Properties>
           <string name="Name">Regions</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -4945,7 +5625,7 @@ return Regions
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="24">
+      <Item class="ModuleScript" referent="30">
         <Properties>
           <string name="Name">Research</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5057,56 +5737,58 @@ return Research
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="25">
+      <Item class="ModuleScript" referent="31">
         <Properties>
           <string name="Name">Tutorial</string>
           <string name="Source"><![CDATA[--!nocheck
--- Tutorial script. Seven steps, driven by server events so the tracker cannot
--- be advanced by the client alone.
+-- First-session tutorial. Six short steps, driven by server events so the
+-- tracker cannot be advanced by the client alone. Each step has one line of
+-- text and a target: a screen control the gold arrow points at, or "arden"
+-- for the ranger in the world.
 local Tutorial = {}
 
 Tutorial.steps = {
 	{
 		id = 1,
 		title = "Report In",
-		text = "Walk up to Ranger Arden at the outpost and use the Talk prompt.",
+		line = "Walk to Ranger Arden and use Talk.",
 		hook = "arrive",
+		target = "arden",
 	},
 	{
 		id = 2,
-		title = "Read the Board",
-		text = "Listen to Arden, then open the scanner panel at the bottom of the screen.",
+		title = "Read the Signal",
+		line = "Arden has a lead. The scanner is ready.",
 		hook = "talk",
+		target = "scan",
 	},
 	{
 		id = 3,
 		title = "First Sweep",
-		text = "Stand near a site marker and press SCAN. The needle shows signal strength.",
+		line = "Press SCAN near a site marker.",
 		hook = "scan",
+		target = "scan",
 	},
 	{
 		id = 4,
 		title = "Dig It Out",
-		text = "Press DIG at the site, then tap when the marker enters the amber window.",
+		line = "Press DIG, then tap in the amber band.",
 		hook = "extract",
+		target = "dig",
 	},
 	{
 		id = 5,
-		title = "Decide Its Fate",
-		text = "Sell, research or display the relic. Each choice gives something different.",
-		hook = "decide",
+		title = "Sell It",
+		line = "Press SELL to take the cash.",
+		hook = "sell",
+		target = "sell",
 	},
 	{
 		id = 6,
-		title = "Upgrade Your Kit",
-		text = "Open GEAR and buy one upgrade you can afford.",
-		hook = "upgrade",
-	},
-	{
-		id = 7,
-		title = "Open Creek Dig",
-		text = "Open MAP and unlock the Creek Dig zone south-east of the outpost.",
-		hook = "zone",
+		title = "Study A Relic",
+		line = "Study a relic or a project in LAB.",
+		hook = "research",
+		target = "lab",
 	},
 }
 
@@ -5119,11 +5801,11 @@ return Tutorial
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="26">
+    <Item class="Folder" referent="32">
       <Properties>
         <string name="Name">DataDefinitions</string>
       </Properties>
-      <Item class="ModuleScript" referent="27">
+      <Item class="ModuleScript" referent="33">
         <Properties>
           <string name="Name">Families</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5217,7 +5899,7 @@ return Families
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="28">
+      <Item class="ModuleScript" referent="34">
         <Properties>
           <string name="Name">Rarities</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5353,7 +6035,7 @@ return Rarities
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="29">
+      <Item class="ModuleScript" referent="35">
         <Properties>
           <string name="Name">Relics</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5641,7 +6323,7 @@ return Relics
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="30">
+      <Item class="ModuleScript" referent="36">
         <Properties>
           <string name="Name">SiteTypes</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5741,26 +6423,64 @@ return SiteTypes
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="31">
+    <Item class="Folder" referent="37">
       <Properties>
         <string name="Name">Remotes</string>
       </Properties>
-      <Item class="RemoteEvent" referent="32">
+      <Item class="RemoteEvent" referent="38">
         <Properties>
           <string name="Name">Push</string>
         </Properties>
       </Item>
-      <Item class="RemoteFunction" referent="33">
+      <Item class="RemoteFunction" referent="39">
         <Properties>
           <string name="Name">Request</string>
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="34">
+    <Item class="Folder" referent="40">
       <Properties>
         <string name="Name">Shared</string>
       </Properties>
-      <Item class="ModuleScript" referent="35">
+      <Item class="ModuleScript" referent="41">
+        <Properties>
+          <string name="Name">Audio</string>
+          <string name="Source"><![CDATA[--!nocheck
+-- Audio: the cue table for short interface sounds. Every cue uses a sound that
+-- ships inside the Roblox client (rbxasset://sounds/...), so nothing has to be
+-- uploaded, and every cue stays quiet. The client checks the mute setting.
+local Audio = {}
+
+Audio.cues = {
+	hit = { id = "rbxasset://sounds/hit.wav", volume = 0.16, pitch = 1.08 },
+	miss = { id = "rbxasset://sounds/collide.wav", volume = 0.10, pitch = 0.85 },
+	found = { id = "rbxasset://sounds/victory.wav", volume = 0.16, pitch = 1 },
+	sell = { id = "rbxasset://sounds/electronicpingshort.wav", volume = 0.18, pitch = 1 },
+	study = { id = "rbxasset://sounds/electronicpingshort.wav", volume = 0.16, pitch = 1.2 },
+	upgrade = { id = "rbxasset://sounds/button.wav", volume = 0.18, pitch = 1 },
+	claim = { id = "rbxasset://sounds/electronicpingshort.wav", volume = 0.18, pitch = 1.35 },
+	event = { id = "rbxasset://sounds/bass.wav", volume = 0.12, pitch = 1 },
+	scan = { id = "rbxasset://sounds/switch.wav", volume = 0.12, pitch = 1.1 },
+}
+
+Audio.maxVolume = 0.25
+
+function Audio.cue(name)
+	return Audio.cues[name]
+end
+
+function Audio.shouldPlay(settings)
+	if type(settings) ~= "table" then
+		return true
+	end
+	return settings.muted ~= true
+end
+
+return Audio
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="42">
         <Properties>
           <string name="Name">ContractBoard</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5807,7 +6527,7 @@ return ContractBoard
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="36">
+      <Item class="ModuleScript" referent="43">
         <Properties>
           <string name="Name">ContractProgress</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5866,7 +6586,7 @@ return ContractProgress
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="37">
+      <Item class="ModuleScript" referent="44">
         <Properties>
           <string name="Name">Coolant</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5924,7 +6644,7 @@ return Coolant
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="38">
+      <Item class="ModuleScript" referent="45">
         <Properties>
           <string name="Name">EventReward</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5988,7 +6708,7 @@ return EventReward
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="39">
+      <Item class="ModuleScript" referent="46">
         <Properties>
           <string name="Name">EventSchedule</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6037,7 +6757,7 @@ return EventSchedule
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="40">
+      <Item class="ModuleScript" referent="47">
         <Properties>
           <string name="Name">Goals</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6203,7 +6923,7 @@ return Goals
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="41">
+      <Item class="ModuleScript" referent="48">
         <Properties>
           <string name="Name">Leaderboard</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6247,7 +6967,7 @@ return Leaderboard
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="42">
+      <Item class="ModuleScript" referent="49">
         <Properties>
           <string name="Name">Net</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6266,7 +6986,93 @@ return {
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="43">
+      <Item class="ModuleScript" referent="50">
+        <Properties>
+          <string name="Name">Objectives</string>
+          <string name="Source"><![CDATA[--!nocheck
+-- Objectives: pure progress for the always-visible objective chain. One step
+-- at a time, advances on the matching gameplay event, never twice for the same
+-- event, and the caller pays the reward that comes back.
+local root = script.Parent.Parent
+local Config = require(root.Config.Objectives)
+
+local Objectives = {}
+
+function Objectives.index(data, config)
+	config = config or Config
+	local index = math.floor(tonumber(data and data.objective and data.objective.index) or 1)
+	return math.clamp(index, 1, #config.steps + 1)
+end
+
+function Objectives.current(data, config)
+	config = config or Config
+	local step = config.steps[Objectives.index(data, config)]
+	return step
+end
+
+function Objectives.snapshot(data, config)
+	config = config or Config
+	local index = Objectives.index(data, config)
+	local step = config.steps[index]
+	if not step then
+		return {
+			index = #config.steps,
+			total = #config.steps,
+			done = true,
+			title = "Chain complete",
+			text = "Every first-session objective is done. Keep exploring.",
+			reward = { cash = 0, research = 0 },
+		}
+	end
+	return {
+		index = index,
+		total = #config.steps,
+		done = false,
+		title = step.title,
+		text = step.text,
+		kind = step.kind,
+		reward = step.reward,
+	}
+end
+
+-- Returns { advanced, step, finished, reward }. The index moves as soon as the
+-- step completes, so a repeated event cannot pay the same step twice.
+function Objectives.advance(data, event, config)
+	config = config or Config
+	if type(data) ~= "table" or type(event) ~= "table" or type(event.kind) ~= "string" then
+		return { advanced = false }
+	end
+	if type(data.objective) ~= "table" then
+		data.objective = { index = 1 }
+	end
+	local index = Objectives.index(data, config)
+	local step = config.steps[index]
+	if not step or step.kind ~= event.kind then
+		return { advanced = false, index = index }
+	end
+	data.objective.index = index + 1
+	local finished = data.objective.index > #config.steps
+	local reward = step.reward or { cash = 0, research = 0 }
+	if finished then
+		reward = {
+			cash = (reward.cash or 0) + ((config.finishReward and config.finishReward.cash) or 0),
+			research = (reward.research or 0) + ((config.finishReward and config.finishReward.research) or 0),
+		}
+	end
+	return {
+		advanced = true,
+		index = index,
+		step = step,
+		finished = finished,
+		reward = reward,
+	}
+end
+
+return Objectives
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="51">
         <Properties>
           <string name="Name">PlotOwnership</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6344,7 +7150,7 @@ return PlotOwnership
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="44">
+      <Item class="ModuleScript" referent="52">
         <Properties>
           <string name="Name">Prestige</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6504,7 +7310,7 @@ return Prestige
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="45">
+      <Item class="ModuleScript" referent="53">
         <Properties>
           <string name="Name">RegionPlanner</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6742,7 +7548,7 @@ return RegionPlanner
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="46">
+      <Item class="ModuleScript" referent="54">
         <Properties>
           <string name="Name">RegionProgress</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6811,7 +7617,7 @@ return RegionProgress
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="47">
+      <Item class="ModuleScript" referent="55">
         <Properties>
           <string name="Name">RelicRoll</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6895,7 +7701,117 @@ return RelicRoll
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="48">
+      <Item class="ModuleScript" referent="56">
+        <Properties>
+          <string name="Name">Settings</string>
+          <string name="Source"><![CDATA[--!nocheck
+-- Settings: one allowlist and one normalizer for every saved option. The
+-- server action and the client both use this, so an unknown key can never be
+-- written to a profile.
+local Settings = {}
+
+Settings.defaults = {
+	simplifiedExtraction = false,
+	reducedMotion = false,
+	muted = false,
+	textScale = "default",
+}
+
+Settings.allowed = {
+	simplifiedExtraction = "boolean",
+	reducedMotion = "boolean",
+	muted = "boolean",
+	textScale = "text",
+}
+
+Settings.textScales = {
+	small = 0.88,
+	default = 1,
+	large = 1.16,
+}
+
+Settings.textOrder = { "small", "default", "large" }
+
+function Settings.validate(key, value)
+	if type(key) ~= "string" then
+		return false, "bad_key"
+	end
+	local kind = Settings.allowed[key]
+	if not kind then
+		return false, "bad_key"
+	end
+	if kind == "boolean" then
+		if type(value) ~= "boolean" then
+			return false, "bad_value"
+		end
+	elseif kind == "text" then
+		if type(value) ~= "string" or not Settings.textScales[value] then
+			return false, "bad_value"
+		end
+	end
+	return true
+end
+
+-- Fills missing keys and replaces invalid ones with the defaults. Never drops
+-- a key that is not in the allowlist: old profiles may still hold one.
+function Settings.normalize(settings)
+	if type(settings) ~= "table" then
+		settings = {}
+	end
+	for key, value in pairs(Settings.defaults) do
+		if settings[key] == nil then
+			settings[key] = value
+		end
+	end
+	for key, kind in pairs(Settings.allowed) do
+		local ok = Settings.validate(key, settings[key])
+		if not ok then
+			settings[key] = Settings.defaults[key]
+		end
+	end
+	if type(settings.highContrast) ~= "boolean" then
+		settings.highContrast = false
+	end
+	return settings
+end
+
+function Settings.set(settings, key, value)
+	local ok, reason = Settings.validate(key, value)
+	if not ok then
+		return false, reason
+	end
+	settings[key] = value
+	return true
+end
+
+function Settings.scale(settings)
+	local name = settings and settings.textScale
+	return Settings.textScales[name] or 1
+end
+
+function Settings.nextScale(name)
+	for index, candidate in ipairs(Settings.textOrder) do
+		if candidate == name then
+			return Settings.textOrder[(index % #Settings.textOrder) + 1]
+		end
+	end
+	return "default"
+end
+
+function Settings.label(name)
+	if name == "small" then
+		return "Small"
+	elseif name == "large" then
+		return "Large"
+	end
+	return "Default"
+end
+
+return Settings
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="57">
         <Properties>
           <string name="Name">Signal</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6943,7 +7859,7 @@ return Signal
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="49">
+      <Item class="ModuleScript" referent="58">
         <Properties>
           <string name="Name">Stats</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7074,7 +7990,7 @@ return Stats
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="50">
+      <Item class="ModuleScript" referent="59">
         <Properties>
           <string name="Name">Theme</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7157,7 +8073,71 @@ return Theme
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="51">
+      <Item class="ModuleScript" referent="60">
+        <Properties>
+          <string name="Name">TutorialFlow</string>
+          <string name="Source"><![CDATA[--!nocheck
+-- TutorialFlow: pure tutorial progress. The server owns the step and the
+-- reward, and a step can only advance on its own hook, once.
+local root = script.Parent.Parent
+local Config = require(root.Config.Tutorial)
+
+local TutorialFlow = {}
+
+function TutorialFlow.current(tutorial, config)
+	config = config or Config
+	if not tutorial or tutorial.done then
+		return nil
+	end
+	return config.steps[math.clamp(math.floor(tonumber(tutorial.step) or 1), 1, #config.steps)]
+end
+
+-- Returns advanced (bool), completed (bool: the finish reward is due now) and
+-- the step that was finished.
+function TutorialFlow.advance(tutorial, hook, config)
+	config = config or Config
+	if not tutorial or tutorial.done then
+		return false, false, nil
+	end
+	local step = TutorialFlow.current(tutorial, config)
+	if not step or step.hook ~= hook then
+		return false, false, nil
+	end
+	tutorial.step = (tonumber(tutorial.step) or 1) + 1
+	if tutorial.step > #config.steps then
+		tutorial.done = true
+		if not tutorial.rewarded then
+			tutorial.rewarded = true
+			return true, true, step
+		end
+	end
+	return true, false, step
+end
+
+function TutorialFlow.skip(tutorial)
+	if not tutorial or tutorial.done then
+		return false
+	end
+	tutorial.skipped = true
+	tutorial.done = true
+	return true
+end
+
+function TutorialFlow.replay(tutorial)
+	if not tutorial then
+		return false
+	end
+	tutorial.step = 1
+	tutorial.done = false
+	tutorial.skipped = false
+	return true
+end
+
+return TutorialFlow
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="61">
         <Properties>
           <string name="Name">Util</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7305,7 +8285,7 @@ return Util
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="52">
+      <Item class="ModuleScript" referent="62">
         <Properties>
           <string name="Name">Valuation</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7373,7 +8353,7 @@ return Valuation
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="53">
+      <Item class="ModuleScript" referent="63">
         <Properties>
           <string name="Name">Weather</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7424,11 +8404,11 @@ return Weather
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="54">
+    <Item class="Folder" referent="64">
       <Properties>
         <string name="Name">UIAssets</string>
       </Properties>
-      <Item class="ModuleScript" referent="55">
+      <Item class="ModuleScript" referent="65">
         <Properties>
           <string name="Name">UIBuild</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7711,12 +8691,13 @@ function UIBuild.modal(screenGui, title, subtitle)
 	constraint.MinSize = Vector2.new(300, 300)
 	constraint.Parent = card
 
+	-- Header is 76 px so the close control is a 56 px tap target.
 	local header = UIBuild.new("Frame", {
 		Parent = card,
 		Name = "Header",
 		BackgroundColor3 = Theme.Color.PanelAlt,
 		BorderSizePixel = 0,
-		Size = UDim2.new(1, 0, 0, 66),
+		Size = UDim2.new(1, 0, 0, 76),
 	})
 	local accent = UIBuild.new("Frame", {
 		Parent = header,
@@ -7730,7 +8711,7 @@ function UIBuild.modal(screenGui, title, subtitle)
 		Font = Theme.Font.Display,
 		TextSize = 22,
 		TextColor3 = Theme.Color.Text,
-		Position = UDim2.fromOffset(18, 6),
+		Position = UDim2.fromOffset(18, 8),
 		Size = UDim2.new(1, -140, 0, 30),
 	})
 	local subtitleLabel = UIBuild.text({
@@ -7738,13 +8719,13 @@ function UIBuild.modal(screenGui, title, subtitle)
 		Text = subtitle or "",
 		TextSize = Theme.Text.Small,
 		TextColor3 = Theme.Color.TextMuted,
-		Position = UDim2.fromOffset(18, 34),
+		Position = UDim2.fromOffset(18, 40),
 		Size = UDim2.new(1, -140, 0, 22),
 	})
 	local close = UIBuild.button(header, "Close", {
 		style = "ghost",
-		size = UDim2.fromOffset(96, 38),
-		position = UDim2.new(1, -110, 0, 14),
+		size = UDim2.fromOffset(96, 56),
+		position = UDim2.new(1, -110, 0, 10),
 		textSize = Theme.Text.Small,
 	})
 	local body = UIBuild.new("ScrollingFrame", {
@@ -7752,8 +8733,8 @@ function UIBuild.modal(screenGui, title, subtitle)
 		Name = "Body",
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
-		Position = UDim2.fromOffset(14, 66),
-		Size = UDim2.new(1, -28, 1, -67),
+		Position = UDim2.fromOffset(14, 76),
+		Size = UDim2.new(1, -28, 1, -77),
 		CanvasSize = UDim2.new(0, 0, 0, 0),
 		AutomaticCanvasSize = Enum.AutomaticSize.Y,
 		ScrollBarThickness = 6,
@@ -7796,11 +8777,11 @@ return UIBuild
       </Item>
     </Item>
   </Item>
-  <Item class="ServerScriptService" referent="56">
+  <Item class="ServerScriptService" referent="66">
     <Properties>
       <string name="Name">ServerScriptService</string>
     </Properties>
-    <Item class="Script" referent="57">
+    <Item class="Script" referent="67">
       <Properties>
         <string name="Name">Main</string>
         <token name="RunContext">0</token>
@@ -7830,6 +8811,7 @@ local Purchase = require(Services.PurchaseService)
 local Prestige = require(Services.PrestigeService)
 local Events = require(Services.EventService)
 local Goals = require(Services.GoalService)
+local ObjectiveChain = require(Services.ObjectiveService)
 local Leaderboard = require(Services.LeaderboardService)
 
 local MeadowlandsBuilder = require(World.MeadowlandsBuilder)
@@ -7840,6 +8822,7 @@ local WorldState = require(World.WorldState)
 local GravityService = require(Services.GravityService)
 
 local Net = require(ReplicatedStorage.Shared.Net)
+local Settings = require(ReplicatedStorage.Shared.Settings)
 
 Players.CharacterAutoLoads = false
 
@@ -7915,19 +8898,10 @@ local ACTIONS = {
 		if not data then
 			return { ok = false, error = "Profile not ready." }
 		end
-		local key = payload.key
-		local value = payload.value
-		local allowed = {
-			simplifiedExtraction = "boolean",
-			reducedMotion = "boolean",
-		}
-		if type(key) ~= "string" or not allowed[key] then
-			return { ok = false, error = "Unknown setting." }
+		local ok, reason = Settings.set(data.settings, payload.key, payload.value)
+		if not ok then
+			return { ok = false, error = reason == "bad_value" and "Invalid value." or "Unknown setting." }
 		end
-		if type(value) ~= allowed[key] then
-			return { ok = false, error = "Invalid value." }
-		end
-		data.settings[key] = value
 		PlayerData.MarkDirty(player)
 		PlayerData.PushState(player)
 		return { ok = true }
@@ -8007,6 +8981,7 @@ Tutorial.Start()
 Extraction.Start()
 Contracts.Start()
 Goals.Start()
+ObjectiveChain.Start()
 OutpostBuilder.Start()
 Scanner.Start()
 Purchase.Start()
@@ -8023,15 +8998,15 @@ task.spawn(function()
 	end
 end)
 
-print("[RelicRush] server ready: six regions built, 18 services online, 12 plot slots.")
+print("[RelicRush] server ready: six regions built, 19 services online, 12 plot slots.")
 ]]></string>
       </Properties>
     </Item>
-    <Item class="Folder" referent="58">
+    <Item class="Folder" referent="68">
       <Properties>
         <string name="Name">Services</string>
       </Properties>
-      <Item class="ModuleScript" referent="59">
+      <Item class="ModuleScript" referent="69">
         <Properties>
           <string name="Name">ContractService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8230,7 +9205,7 @@ return ContractService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="60">
+      <Item class="ModuleScript" referent="70">
         <Properties>
           <string name="Name">EconomyService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8246,6 +9221,7 @@ local RelicService = require(script.Parent.RelicService)
 local ContractService = require(script.Parent.ContractService)
 local EventService = require(script.Parent.EventService)
 local GoalService = require(script.Parent.GoalService)
+local ObjectiveService = require(script.Parent.ObjectiveService)
 local TutorialService = require(script.Parent.TutorialService)
 
 local EconomyService = {}
@@ -8316,7 +9292,8 @@ local function decide(player, payload)
 		PlayerData.GrantCash(player, breakdown.total)
 		ContractService.track(player, { kind = "sell", amount = 1 })
 		GoalService.track(player, { kind = "sell", amount = 1 })
-		TutorialService.advance(player, "decide")
+		ObjectiveService.track(player, { kind = "sell" })
+		TutorialService.advance(player, "sell")
 		PlayerData.PushState(player)
 		return { ok = true, data = { choice = "sell", cash = breakdown.total, breakdown = breakdown } }
 
@@ -8334,7 +9311,8 @@ local function decide(player, payload)
 		data.stats.researched = data.stats.researched + 1
 		PlayerData.GrantResearch(player, points)
 		GoalService.track(player, { kind = "research", amount = 1 })
-		TutorialService.advance(player, "decide")
+		ObjectiveService.track(player, { kind = "research" })
+		TutorialService.advance(player, "research")
 		PlayerData.PushState(player)
 		return { ok = true, data = { choice = "research", research = points } }
 
@@ -8354,7 +9332,6 @@ local function decide(player, payload)
 		end
 		data.stats.displayed = data.stats.displayed + 1
 		GoalService.track(player, { kind = "display", amount = 1 })
-		TutorialService.advance(player, "decide")
 		PlayerData.PushState(player)
 		return { ok = true, data = { choice = "display", slot = slot } }
 	end
@@ -8440,7 +9417,7 @@ return EconomyService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="61">
+      <Item class="ModuleScript" referent="71">
         <Properties>
           <string name="Name">EquipmentService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8451,6 +9428,7 @@ local Equipment = require(ReplicatedStorage.Config.Equipment)
 local Outpost = require(ReplicatedStorage.Config.Outpost)
 local Stats = require(ReplicatedStorage.Shared.Stats)
 local PlayerData = require(script.Parent.PlayerDataService)
+local ObjectiveService = require(script.Parent.ObjectiveService)
 local TutorialService = require(script.Parent.TutorialService)
 
 local EquipmentService = {}
@@ -8500,6 +9478,7 @@ local function purchase(player, payload)
 	end
 	data.equipment.owned[def.id] = true
 	PlayerData.MarkDirty(player)
+	ObjectiveService.track(player, { kind = "upgrade" })
 	TutorialService.advance(player, "upgrade")
 	local stats = Stats.compute(data)
 	PlayerData.PushState(player)
@@ -8518,7 +9497,7 @@ return EquipmentService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="62">
+      <Item class="ModuleScript" referent="72">
         <Properties>
           <string name="Name">EventService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8687,7 +9666,7 @@ return EventService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="63">
+      <Item class="ModuleScript" referent="73">
         <Properties>
           <string name="Name">ExtractionService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8712,6 +9691,7 @@ local RelicService = require(script.Parent.RelicService)
 local ContractService = require(script.Parent.ContractService)
 local EventService = require(script.Parent.EventService)
 local GoalService = require(script.Parent.GoalService)
+local ObjectiveService = require(script.Parent.ObjectiveService)
 local TutorialService = require(script.Parent.TutorialService)
 
 local ExtractionService = {}
@@ -9006,6 +9986,7 @@ local function finish(player)
 	-- Event credit and daily/weekly goal progress, both server-side.
 	EventService.Mark(player)
 	GoalService.track(player, { kind = "relic", amount = 1, region = record.region })
+	ObjectiveService.track(player, { kind = "relic" })
 	clear(player)
 	PlayerData.PushState(player)
 
@@ -9061,7 +10042,7 @@ return ExtractionService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="64">
+      <Item class="ModuleScript" referent="74">
         <Properties>
           <string name="Name">GoalService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -9153,7 +10134,7 @@ return GoalService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="65">
+      <Item class="ModuleScript" referent="75">
         <Properties>
           <string name="Name">GravityService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -9234,7 +10215,7 @@ return GravityService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="66">
+      <Item class="ModuleScript" referent="76">
         <Properties>
           <string name="Name">LeaderboardService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -9267,7 +10248,64 @@ return LeaderboardService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="67">
+      <Item class="ModuleScript" referent="77">
+        <Properties>
+          <string name="Name">ObjectiveService</string>
+          <string name="Source"><![CDATA[--!nocheck
+-- ObjectiveService: the always-visible objective chain. The server advances it
+-- from gameplay events, pays each step once, and pushes the new goal.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Objectives = require(ReplicatedStorage.Shared.Objectives)
+local PlayerData = require(script.Parent.PlayerDataService)
+
+local ObjectiveService = {}
+
+function ObjectiveService.track(player, event)
+	local data = PlayerData.Get(player)
+	if not data then
+		return false
+	end
+	local result = Objectives.advance(data, event)
+	if not result.advanced then
+		return false
+	end
+	local reward = result.reward or { cash = 0, research = 0 }
+	PlayerData.GrantCash(player, reward.cash or 0)
+	PlayerData.GrantResearch(player, reward.research or 0)
+	local nextStep = Objectives.current(data)
+	if result.finished then
+		PlayerData.Toast(player, string.format(
+			"Objective chain complete: +$%d and +%d research.",
+			reward.cash or 0, reward.research or 0
+		), "success")
+	elseif nextStep then
+		PlayerData.Toast(player, string.format(
+			"Objective done: +$%d and +%d research. Next: %s.",
+			reward.cash or 0, reward.research or 0, nextStep.title
+		), "success")
+	end
+	PlayerData.Touch(player)
+	return true
+end
+
+function ObjectiveService.current(player)
+	local data = PlayerData.Get(player)
+	if not data then
+		return nil
+	end
+	return Objectives.current(data)
+end
+
+function ObjectiveService.Start()
+	-- Progress lives in the profile and moves on gameplay events only.
+end
+
+return ObjectiveService
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="78">
         <Properties>
           <string name="Name">OutpostService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -9321,7 +10359,7 @@ return OutpostService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="68">
+      <Item class="ModuleScript" referent="79">
         <Properties>
           <string name="Name">PlayerDataService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -9340,6 +10378,8 @@ local Weather = require(ReplicatedStorage.Shared.Weather)
 local Coolant = require(ReplicatedStorage.Shared.Coolant)
 local RegionProgress = require(ReplicatedStorage.Shared.RegionProgress)
 local GoalMath = require(ReplicatedStorage.Shared.Goals)
+local ObjectiveMath = require(ReplicatedStorage.Shared.Objectives)
+local Settings = require(ReplicatedStorage.Shared.Settings)
 local Signal = require(ReplicatedStorage.Shared.Signal)
 local Net = require(ReplicatedStorage.Shared.Net)
 local WorldState = require(script.Parent.Parent.World.WorldState)
@@ -9413,7 +10453,8 @@ local function newProfile()
 			bestTier = 0,
 		},
 		tutorial = { step = 1, done = false, skipped = false, rewarded = false },
-		settings = { simplifiedExtraction = false, reducedMotion = false, highContrast = false, uiScale = 1 },
+		settings = { simplifiedExtraction = false, reducedMotion = false, muted = false, textScale = "default", highContrast = false, uiScale = 1 },
+		objective = { index = 1 },
 		prestige = { count = 0, tokens = 0, lastAt = 0 },
 		goals = { day = 0, week = 0, daily = {}, weekly = {} },
 		events = { paid = {}, lastPaidCycle = 0, lastEvent = nil },
@@ -9445,6 +10486,11 @@ local function migrate(data)
 		data.events = data.events or template.events
 		data.prestige = data.prestige or template.prestige
 		data.version = 4
+	end
+	if data.version < 5 then
+		data.objective = data.objective or template.objective
+		data.settings = Settings.normalize(data.settings)
+		data.version = 5
 	end
 	for key, value in pairs(template) do
 		if data[key] == nil then
@@ -9516,6 +10562,11 @@ local function migrate(data)
 	if type(data.settings) ~= "table" then
 		data.settings = template.settings
 	end
+	Settings.normalize(data.settings)
+	if type(data.objective) ~= "table" then
+		data.objective = template.objective
+	end
+	data.objective.index = math.max(1, math.floor(tonumber(data.objective.index) or 1))
 	if type(data.stats) ~= "table" then
 		data.stats = template.stats
 	end
@@ -9645,6 +10696,12 @@ local function saveSession(player, release)
 			task.wait(Balance.Save.retryBaseDelay * attempts)
 		end
 	end
+	-- Tell the player once, and keep them playing. Nothing is wiped here: the
+	-- session stays in memory and the next autosave tries again.
+	if not session.saveWarned then
+		session.saveWarned = true
+		PlayerData.Toast(player, "Save failed. Keep playing: your progress is still in this server while we retry.", "error")
+	end
 	return false
 end
 
@@ -9701,6 +10758,7 @@ function PlayerData.BuildState(player)
 	-- Daily and weekly goals roll over on the same UTC clock for everyone.
 	local goals = GoalMath.snapshot(data, now())
 	local event = eventProvider and eventProvider() or nil
+	local objective = ObjectiveMath.snapshot(data)
 
 	-- Presence: who is in this server and which plot is theirs. The client
 	-- only ever reads this; plot claims stay on the server.
@@ -9781,6 +10839,7 @@ function PlayerData.BuildState(player)
 		sites = WorldState.ClientSites(data, stats),
 		goals = goals,
 		event = event,
+		objective = objective,
 		players = roster,
 		server = { count = #roster, max = Balance.Players.max },
 		leaderboard = leaderboardProvider and leaderboardProvider(entries) or { deepest = {}, most = {}, rarest = {} },
@@ -10012,7 +11071,7 @@ return PlayerData
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="69">
+      <Item class="ModuleScript" referent="80">
         <Properties>
           <string name="Name">PlotService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -10073,7 +11132,7 @@ return PlotService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="70">
+      <Item class="ModuleScript" referent="81">
         <Properties>
           <string name="Name">PrestigeService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -10137,7 +11196,7 @@ return PrestigeService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="71">
+      <Item class="ModuleScript" referent="82">
         <Properties>
           <string name="Name">PurchaseService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -10172,7 +11231,7 @@ return PurchaseService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="72">
+      <Item class="ModuleScript" referent="83">
         <Properties>
           <string name="Name">RegionService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -10186,6 +11245,7 @@ local Research = require(ReplicatedStorage.Config.Research)
 local Stats = require(ReplicatedStorage.Shared.Stats)
 local WorldState = require(script.Parent.Parent.World.WorldState)
 local PlayerData = require(script.Parent.PlayerDataService)
+local ObjectiveService = require(script.Parent.ObjectiveService)
 local TutorialService = require(script.Parent.TutorialService)
 
 local RegionService = {}
@@ -10303,10 +11363,8 @@ local function unlockZone(player, payload)
 	if not data.tutorial.done then
 		return { ok = false, error = "Finish the tutorial steps first." }
 	end
-	if data.tutorial.step < 7 then
-		return { ok = false, error = "Finish the tutorial steps first." }
-	end
 	data.zoneUnlocks[zoneId] = true
+	ObjectiveService.track(player, { kind = "zone" })
 	TutorialService.advance(player, "zone")
 	PlayerData.MarkDirty(player)
 	PlayerData.PushState(player)
@@ -10348,7 +11406,7 @@ return RegionService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="73">
+      <Item class="ModuleScript" referent="84">
         <Properties>
           <string name="Name">RelicService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -10440,7 +11498,7 @@ return RelicService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="74">
+      <Item class="ModuleScript" referent="85">
         <Properties>
           <string name="Name">ResearchService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -10450,6 +11508,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Research = require(ReplicatedStorage.Config.Research)
 local Stats = require(ReplicatedStorage.Shared.Stats)
 local PlayerData = require(script.Parent.PlayerDataService)
+local ObjectiveService = require(script.Parent.ObjectiveService)
+local TutorialService = require(script.Parent.TutorialService)
 
 local ResearchService = {}
 
@@ -10481,6 +11541,8 @@ local function purchase(player, payload)
 	data.researchPoints = data.researchPoints - node.cost
 	data.research.completed[node.id] = true
 	PlayerData.MarkDirty(player)
+	ObjectiveService.track(player, { kind = "research" })
+	TutorialService.advance(player, "research")
 	local stats = Stats.compute(data)
 	PlayerData.PushState(player)
 	PlayerData.Toast(player, node.name .. " researched.", "success")
@@ -10498,7 +11560,7 @@ return ResearchService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="75">
+      <Item class="ModuleScript" referent="86">
         <Properties>
           <string name="Name">ScannerService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -10518,6 +11580,7 @@ local WorldState = require(script.Parent.Parent.World.WorldState)
 local PlayerData = require(script.Parent.PlayerDataService)
 local ContractService = require(script.Parent.ContractService)
 local GoalService = require(script.Parent.GoalService)
+local ObjectiveService = require(script.Parent.ObjectiveService)
 local TutorialService = require(script.Parent.TutorialService)
 
 local ScannerService = {}
@@ -10673,6 +11736,7 @@ local function scan(player)
 
 	ContractService.track(player, { kind = "survey", amount = 1, region = data.region })
 	GoalService.track(player, { kind = "scan", amount = 1 })
+	ObjectiveService.track(player, { kind = "scan" })
 	TutorialService.advance(player, "scan")
 
 	local preview = nil
@@ -10727,7 +11791,7 @@ return ScannerService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="76">
+      <Item class="ModuleScript" referent="87">
         <Properties>
           <string name="Name">SecurityService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -10884,52 +11948,43 @@ return Security
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="77">
+      <Item class="ModuleScript" referent="88">
         <Properties>
           <string name="Name">TutorialService</string>
           <string name="Source"><![CDATA[--!nocheck
 -- TutorialService: server-owned tutorial progress. Client buttons only send a
--- request; the server decides which step can advance.
+-- request; the pure TutorialFlow module decides which step can advance.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Tutorial = require(ReplicatedStorage.Config.Tutorial)
+local TutorialFlow = require(ReplicatedStorage.Shared.TutorialFlow)
 local PlayerData = require(script.Parent.PlayerDataService)
 
 local TutorialService = {}
-
-local function stepCount()
-	return #Tutorial.steps
-end
 
 function TutorialService.current(player)
 	local data = PlayerData.Get(player)
 	if not data then
 		return nil
 	end
-	if data.tutorial.done then
-		return nil
-	end
-	return Tutorial.steps[data.tutorial.step]
+	return TutorialFlow.current(data.tutorial)
 end
 
+-- Advances only when the given hook matches the current step. The finish
+-- reward is paid once, by the flag TutorialFlow sets.
 function TutorialService.advance(player, hook)
 	local data = PlayerData.Get(player)
-	if not data or data.tutorial.done then
+	if not data then
 		return false
 	end
-	local step = Tutorial.steps[data.tutorial.step]
-	if not step or step.hook ~= hook then
+	local advanced, completed = TutorialFlow.advance(data.tutorial, hook)
+	if not advanced then
 		return false
 	end
-	data.tutorial.step = data.tutorial.step + 1
-	if data.tutorial.step > stepCount() then
-		data.tutorial.done = true
-		if not data.tutorial.rewarded then
-			data.tutorial.rewarded = true
-			PlayerData.GrantCash(player, Tutorial.reward.cash)
-			PlayerData.GrantResearch(player, Tutorial.reward.research)
-			PlayerData.Toast(player, string.format("Tutorial complete: +$%d and +%d research.", Tutorial.reward.cash, Tutorial.reward.research), "success")
-		end
+	if completed then
+		PlayerData.GrantCash(player, Tutorial.reward.cash)
+		PlayerData.GrantResearch(player, Tutorial.reward.research)
+		PlayerData.Toast(player, string.format("Tutorial complete: +$%d and +%d research.", Tutorial.reward.cash, Tutorial.reward.research), "success")
 	end
 	PlayerData.Touch(player)
 	return true
@@ -10937,12 +11992,12 @@ end
 
 function TutorialService.skip(player)
 	local data = PlayerData.Get(player)
-	if not data or data.tutorial.done then
+	if not data then
+		return { ok = false, error = "Profile not ready." }
+	end
+	if not TutorialFlow.skip(data.tutorial) then
 		return { ok = false, error = "The tutorial is already finished." }
 	end
-	data.tutorial.skipped = true
-	data.tutorial.done = true
-	data.tutorial.step = stepCount() + 1
 	PlayerData.Toast(player, "Tutorial skipped. Replay it any time from Settings.", "info")
 	PlayerData.Touch(player)
 	return { ok = true }
@@ -10953,9 +12008,7 @@ function TutorialService.replay(player)
 	if not data then
 		return { ok = false, error = "Profile not ready." }
 	end
-	data.tutorial.step = 1
-	data.tutorial.done = false
-	data.tutorial.skipped = false
+	TutorialFlow.replay(data.tutorial)
 	PlayerData.Toast(player, "Tutorial restarted at step 1.", "info")
 	PlayerData.Touch(player)
 	return { ok = true }
@@ -10985,11 +12038,11 @@ return TutorialService
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="78">
+    <Item class="Folder" referent="89">
       <Properties>
         <string name="Name">World</string>
       </Properties>
-      <Item class="ModuleScript" referent="79">
+      <Item class="ModuleScript" referent="90">
         <Properties>
           <string name="Name">BuildKit</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -11131,7 +12184,7 @@ return BuildKit
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="80">
+      <Item class="ModuleScript" referent="91">
         <Properties>
           <string name="Name">MeadowlandsBuilder</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -11193,7 +12246,7 @@ return MeadowlandsBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="81">
+      <Item class="ModuleScript" referent="92">
         <Properties>
           <string name="Name">OutpostBuilder</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -11402,7 +12455,7 @@ return OutpostBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="82">
+      <Item class="ModuleScript" referent="93">
         <Properties>
           <string name="Name">OutpostLayout</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -11469,7 +12522,7 @@ return OutpostLayout
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="83">
+      <Item class="ModuleScript" referent="94">
         <Properties>
           <string name="Name">OutpostSite</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -11747,7 +12800,7 @@ return OutpostSite
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="84">
+      <Item class="ModuleScript" referent="95">
         <Properties>
           <string name="Name">RegionBuilder</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -12217,7 +13270,7 @@ return RegionBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="85">
+      <Item class="ModuleScript" referent="96">
         <Properties>
           <string name="Name">SiteBuilder</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -12364,7 +13417,7 @@ return SiteBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="86">
+      <Item class="ModuleScript" referent="97">
         <Properties>
           <string name="Name">StationKit</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -12740,7 +13793,7 @@ return StationKit
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="87">
+      <Item class="ModuleScript" referent="98">
         <Properties>
           <string name="Name">TerrainBuilder</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -13015,7 +14068,7 @@ return TerrainBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="88">
+      <Item class="ModuleScript" referent="99">
         <Properties>
           <string name="Name">TravelHub</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -13141,7 +14194,7 @@ return TravelHub
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="89">
+      <Item class="ModuleScript" referent="100">
         <Properties>
           <string name="Name">WorldPalette</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -13209,7 +14262,7 @@ return WorldPalette
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="90">
+      <Item class="ModuleScript" referent="101">
         <Properties>
           <string name="Name">WorldState</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -13425,11 +14478,11 @@ return WorldState
       </Item>
     </Item>
   </Item>
-  <Item class="StarterGui" referent="91">
+  <Item class="StarterGui" referent="102">
     <Properties>
       <string name="Name">StarterGui</string>
     </Properties>
-    <Item class="ScreenGui" referent="92">
+    <Item class="ScreenGui" referent="103">
       <Properties>
         <string name="Name">CatalogueUI</string>
         <int name="DisplayOrder">10</int>
@@ -13438,7 +14491,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="93">
+    <Item class="ScreenGui" referent="104">
       <Properties>
         <string name="Name">ContractUI</string>
         <int name="DisplayOrder">10</int>
@@ -13447,7 +14500,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="94">
+    <Item class="ScreenGui" referent="105">
       <Properties>
         <string name="Name">EquipmentUI</string>
         <int name="DisplayOrder">10</int>
@@ -13456,7 +14509,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="95">
+    <Item class="ScreenGui" referent="106">
       <Properties>
         <string name="Name">ExtractionUI</string>
         <int name="DisplayOrder">20</int>
@@ -13465,7 +14518,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="96">
+    <Item class="ScreenGui" referent="107">
       <Properties>
         <string name="Name">MainHUD</string>
         <int name="DisplayOrder">5</int>
@@ -13474,7 +14527,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="97">
+    <Item class="ScreenGui" referent="108">
       <Properties>
         <string name="Name">MapUI</string>
         <int name="DisplayOrder">10</int>
@@ -13483,7 +14536,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="98">
+    <Item class="ScreenGui" referent="109">
       <Properties>
         <string name="Name">OutpostUI</string>
         <int name="DisplayOrder">10</int>
@@ -13492,7 +14545,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="99">
+    <Item class="ScreenGui" referent="110">
       <Properties>
         <string name="Name">ProfileUI</string>
         <int name="DisplayOrder">10</int>
@@ -13501,7 +14554,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="100">
+    <Item class="ScreenGui" referent="111">
       <Properties>
         <string name="Name">ResearchUI</string>
         <int name="DisplayOrder">10</int>
@@ -13510,7 +14563,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="101">
+    <Item class="ScreenGui" referent="112">
       <Properties>
         <string name="Name">ScannerUI</string>
         <int name="DisplayOrder">6</int>
@@ -13519,7 +14572,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="102">
+    <Item class="ScreenGui" referent="113">
       <Properties>
         <string name="Name">SettingsUI</string>
         <int name="DisplayOrder">10</int>
@@ -13529,18 +14582,18 @@ return WorldState
       </Properties>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="103">
+  <Item class="StarterPlayer" referent="114">
     <Properties>
       <string name="Name">StarterPlayer</string>
       <float name="CameraMaxZoomDistance">60</float>
       <float name="CameraMinZoomDistance">6</float>
       <bool name="EnableMouseLockOption">false</bool>
     </Properties>
-    <Item class="StarterPlayerScripts" referent="104">
+    <Item class="StarterPlayerScripts" referent="115">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="LocalScript" referent="105">
+      <Item class="LocalScript" referent="116">
         <Properties>
           <string name="Name">ClientMain</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -13563,7 +14616,7 @@ App.start()
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="106">
+  <Item class="Workspace" referent="117">
     <Properties>
       <string name="Name">Workspace</string>
       <float name="Gravity">196.2</float>
@@ -13572,36 +14625,36 @@ App.start()
       <int name="StreamingMinRadius">512</int>
       <int name="StreamingTargetRadius">1024</int>
     </Properties>
-    <Item class="Folder" referent="107">
+    <Item class="Folder" referent="118">
       <Properties>
         <string name="Name">DiscoverySites</string>
       </Properties>
     </Item>
-    <Item class="Folder" referent="108">
+    <Item class="Folder" referent="119">
       <Properties>
         <string name="Name">EventLocations</string>
       </Properties>
     </Item>
-    <Item class="Folder" referent="109">
+    <Item class="Folder" referent="120">
       <Properties>
         <string name="Name">NPCs</string>
       </Properties>
     </Item>
-    <Item class="Folder" referent="110">
+    <Item class="Folder" referent="121">
       <Properties>
         <string name="Name">OutpostTemplates</string>
       </Properties>
     </Item>
-    <Item class="Folder" referent="111">
+    <Item class="Folder" referent="122">
       <Properties>
         <string name="Name">Regions</string>
       </Properties>
     </Item>
-    <Item class="Terrain" referent="112">
+    <Item class="Terrain" referent="123">
       <Properties>
         <string name="Name">Terrain</string>
       </Properties>
-      <Item class="Clouds" referent="113">
+      <Item class="Clouds" referent="124">
         <Properties>
           <string name="Name">Clouds</string>
           <Color3 name="Color">

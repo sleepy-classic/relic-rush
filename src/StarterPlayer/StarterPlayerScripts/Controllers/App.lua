@@ -22,6 +22,9 @@ local App = {
 }
 
 App.ui = {}
+-- Screen controls the tutorial arrow can point at. Controllers fill this in.
+App.tutorialTargets = {}
+local appliedTextScale = nil
 
 local function playerGui()
 	local gui = App.player:WaitForChild("PlayerGui", 5)
@@ -177,19 +180,38 @@ function App.openPanel(name)
 end
 
 function App.start()
+	local Loading = require(script.Parent.Loading)
 	local HUD = require(script.Parent.HUD)
 	local Scanner = require(script.Parent.Scanner)
 	local Extraction = require(script.Parent.Extraction)
 	local Panels = require(script.Parent.Panels)
 	local WorldLabels = require(script.Parent.WorldLabels)
 	local PlayerLabels = require(script.Parent.PlayerLabels)
+	local TutorialGuide = require(script.Parent.TutorialGuide)
+	local CameraIntro = require(script.Parent.CameraIntro)
+	local Audio = require(script.Parent.Audio)
+	local TextScale = require(script.Parent.TextScale)
 
+	-- The cover goes up first, so the empty sky is never visible.
+	Loading.init(App)
 	HUD.init(App)
 	WorldLabels.init(App)
 	PlayerLabels.init(App)
 	Scanner.init(App)
 	Extraction.init(App)
 	Panels.init(App)
+	TextScale.init(App)
+	Audio.init(App)
+	TutorialGuide.init(App)
+	CameraIntro.init(App)
+
+	App.onState(function(state)
+		local scale = state.settings and state.settings.textScale
+		if scale ~= appliedTextScale then
+			appliedTextScale = scale
+			TextScale.apply(App.playerGui, state.settings)
+		end
+	end)
 
 	Net.Push.OnClientEvent:Connect(function(kind, payload)
 		if kind == "state" then
@@ -218,6 +240,8 @@ function App.start()
 			App.openPanel("ContractUI")
 		elseif key == Enum.KeyCode.P then
 			App.openPanel("ProfileUI")
+		elseif key == Enum.KeyCode.S then
+			App.openPanel("SettingsUI")
 		elseif key == Enum.KeyCode.Escape then
 			App.closePanel()
 		end

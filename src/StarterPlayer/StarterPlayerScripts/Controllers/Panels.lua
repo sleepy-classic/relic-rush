@@ -21,6 +21,7 @@ local Outpost = require(ReplicatedStorage.Config.Outpost)
 local Balance = require(ReplicatedStorage.Config.Balance)
 local Tutorial = require(ReplicatedStorage.Config.Tutorial)
 local PrestigeMath = require(ReplicatedStorage.Shared.Prestige)
+local Settings = require(ReplicatedStorage.Shared.Settings)
 
 local Panels = {}
 
@@ -702,7 +703,10 @@ local function renderEquipment(state)
 						height = 38,
 					})
 					buy.Activated:Connect(function()
-						appRef.request("BuyEquipment", { id = def.id })
+						local ok = appRef.request("BuyEquipment", { id = def.id })
+						if ok and appRef.sound then
+							appRef.sound("upgrade")
+						end
 					end)
 				end
 			end
@@ -780,6 +784,32 @@ local function renderOutpost(state)
 	local stats = state.derived or {}
 	panel.modal.subtitle.Text = string.format("Cash $%s · display slots %d · %d relics on display",
 		Util.formatCash(state.cash), stats.museumSlots or 0, #(state.museum or {}))
+
+	-- Profile and Settings sit here now: six bottom tabs keep every tap target
+	-- at least 56 px wide on a phone.
+	local quick = UIBuild.new("Frame", {
+		Parent = body,
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, 56),
+	})
+	local profileButton = UIBuild.button(quick, "Profile", {
+		style = "ghost",
+		size = UDim2.new(0.5, -4, 0, 56),
+		position = UDim2.fromOffset(0, 0),
+		height = 56,
+	})
+	profileButton.Activated:Connect(function()
+		appRef.openPanel("ProfileUI")
+	end)
+	local settingsButton = UIBuild.button(quick, "Settings", {
+		style = "ghost",
+		size = UDim2.new(0.5, -4, 0, 56),
+		position = UDim2.new(0.5, 4, 0, 0),
+		height = 56,
+	})
+	settingsButton.Activated:Connect(function()
+		appRef.openPanel("SettingsUI")
+	end)
 
 	section(body, "Stations", "Each level applies its bonus immediately and changes the model on your plot.")
 	for _, id in ipairs(Outpost.order) do
@@ -961,7 +991,10 @@ local function renderGoalSection(body, title, subtitle, list, period)
 				textSize = 11,
 			})
 			claim.Activated:Connect(function()
-				appRef.request("ClaimGoal", { period = period, id = goal.id })
+				local ok = appRef.request("ClaimGoal", { period = period, id = goal.id })
+				if ok and appRef.sound then
+					appRef.sound("claim")
+				end
 			end)
 		else
 			UIBuild.chip(row, "IN PROGRESS", Theme.Color.TealDim, {
@@ -1105,7 +1138,10 @@ local function renderContracts(state)
 					height = 36,
 				})
 				claim.Activated:Connect(function()
-					appRef.request("ClaimContract", { index = index })
+					local ok = appRef.request("ClaimContract", { index = index })
+					if ok and appRef.sound then
+						appRef.sound("claim")
+					end
 				end)
 			else
 				local abandon = UIBuild.button(row, "Abandon", {
@@ -1508,8 +1544,41 @@ local function renderSettings(state)
 		end)
 	end
 
+	toggle("muted", "Sound", "Quiet interface sounds for digs, finds, sales, upgrades and events.")
+	toggle("reducedMotion", "Reduced motion", "Skips the camera intro and the reveal flash, and turns off the pop animations.")
 	toggle("simplifiedExtraction", "Simplified extraction", "Two rounds instead of three, a wider window and a slower marker. Rewards are unchanged.")
-	toggle("reducedMotion", "Reduced motion", "Skips the reveal flash and shortens transitions.")
+
+	section(body, "Text size", "Saved with your profile and applied to every screen.")
+	local scaleName = (state.settings and state.settings.textScale) or "default"
+	local sizeRow = card(body, 74)
+	UIBuild.text({
+		Parent = sizeRow,
+		Text = "TEXT SIZE",
+		Font = Theme.Font.Display,
+		TextSize = 12,
+		TextColor3 = Theme.Color.Text,
+		Position = UDim2.fromOffset(12, 8),
+		Size = UDim2.new(1, -150, 0, 18),
+	})
+	UIBuild.text({
+		Parent = sizeRow,
+		Text = "Small, default or large. Every label follows your choice.",
+		TextSize = 9,
+		TextColor3 = Theme.Color.TextMuted,
+		Position = UDim2.fromOffset(12, 26),
+		Size = UDim2.new(1, -150, 0, 34),
+		TextWrapped = true,
+	})
+	local sizeButton = UIBuild.button(sizeRow, Settings.label(scaleName), {
+		style = "ghost",
+		size = UDim2.fromOffset(96, 56),
+		position = UDim2.new(1, -108, 0, 9),
+		height = 56,
+		textSize = 11,
+	})
+	sizeButton.Activated:Connect(function()
+		appRef.request("Settings", { key = "textScale", value = Settings.nextScale(scaleName) })
+	end)
 
 	section(body, "Tutorial", "Both options are safe to use at any time.")
 	local replay = UIBuild.button(body, "Replay tutorial", { style = "ghost", height = 42 })
@@ -1530,7 +1599,7 @@ local function renderSettings(state)
 	})
 	UIBuild.text({
 		Parent = help,
-		Text = "Touch: tap any button, tap the TAP bar during extraction.\nKeyboard: M map · C relics · E gear · R research · O outpost · K contracts · P profile · Space taps during extraction.\nGamepad: D-pad or stick selects, (A) taps during extraction.",
+		Text = "Touch: tap any button, tap the TAP bar during extraction.\nKeyboard: M map · C relics · E gear · R research · O outpost · K contracts · P profile · S settings · Space taps during extraction.\nGamepad: D-pad or stick selects, (A) taps during extraction.",
 		TextSize = 9,
 		TextColor3 = Theme.Color.TextMuted,
 		Position = UDim2.fromOffset(12, 28),

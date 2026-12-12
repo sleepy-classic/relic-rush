@@ -14,6 +14,8 @@ local Weather = require(ReplicatedStorage.Shared.Weather)
 local Coolant = require(ReplicatedStorage.Shared.Coolant)
 local RegionProgress = require(ReplicatedStorage.Shared.RegionProgress)
 local GoalMath = require(ReplicatedStorage.Shared.Goals)
+local ObjectiveMath = require(ReplicatedStorage.Shared.Objectives)
+local Settings = require(ReplicatedStorage.Shared.Settings)
 local Signal = require(ReplicatedStorage.Shared.Signal)
 local Net = require(ReplicatedStorage.Shared.Net)
 local WorldState = require(script.Parent.Parent.World.WorldState)
@@ -87,7 +89,8 @@ local function newProfile()
 			bestTier = 0,
 		},
 		tutorial = { step = 1, done = false, skipped = false, rewarded = false },
-		settings = { simplifiedExtraction = false, reducedMotion = false, highContrast = false, uiScale = 1 },
+		settings = { simplifiedExtraction = false, reducedMotion = false, muted = false, textScale = "default", highContrast = false, uiScale = 1 },
+		objective = { index = 1 },
 		prestige = { count = 0, tokens = 0, lastAt = 0 },
 		goals = { day = 0, week = 0, daily = {}, weekly = {} },
 		events = { paid = {}, lastPaidCycle = 0, lastEvent = nil },
@@ -119,6 +122,11 @@ local function migrate(data)
 		data.events = data.events or template.events
 		data.prestige = data.prestige or template.prestige
 		data.version = 4
+	end
+	if data.version < 5 then
+		data.objective = data.objective or template.objective
+		data.settings = Settings.normalize(data.settings)
+		data.version = 5
 	end
 	for key, value in pairs(template) do
 		if data[key] == nil then
@@ -190,6 +198,11 @@ local function migrate(data)
 	if type(data.settings) ~= "table" then
 		data.settings = template.settings
 	end
+	Settings.normalize(data.settings)
+	if type(data.objective) ~= "table" then
+		data.objective = template.objective
+	end
+	data.objective.index = math.max(1, math.floor(tonumber(data.objective.index) or 1))
 	if type(data.stats) ~= "table" then
 		data.stats = template.stats
 	end
@@ -319,6 +332,12 @@ local function saveSession(player, release)
 			task.wait(Balance.Save.retryBaseDelay * attempts)
 		end
 	end
+	-- Tell the player once, and keep them playing. Nothing is wiped here: the
+	-- session stays in memory and the next autosave tries again.
+	if not session.saveWarned then
+		session.saveWarned = true
+		PlayerData.Toast(player, "Save failed. Keep playing: your progress is still in this server while we retry.", "error")
+	end
 	return false
 end
 
@@ -375,6 +394,7 @@ function PlayerData.BuildState(player)
 	-- Daily and weekly goals roll over on the same UTC clock for everyone.
 	local goals = GoalMath.snapshot(data, now())
 	local event = eventProvider and eventProvider() or nil
+	local objective = ObjectiveMath.snapshot(data)
 
 	-- Presence: who is in this server and which plot is theirs. The client
 	-- only ever reads this; plot claims stay on the server.
@@ -455,6 +475,7 @@ function PlayerData.BuildState(player)
 		sites = WorldState.ClientSites(data, stats),
 		goals = goals,
 		event = event,
+		objective = objective,
 		players = roster,
 		server = { count = #roster, max = Balance.Players.max },
 		leaderboard = leaderboardProvider and leaderboardProvider(entries) or { deepest = {}, most = {}, rarest = {} },

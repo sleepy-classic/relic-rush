@@ -9,6 +9,7 @@ local Research = require(ReplicatedStorage.Config.Research)
 local Stats = require(ReplicatedStorage.Shared.Stats)
 local WorldState = require(script.Parent.Parent.World.WorldState)
 local PlayerData = require(script.Parent.PlayerDataService)
+local ObjectiveService = require(script.Parent.ObjectiveService)
 local TutorialService = require(script.Parent.TutorialService)
 
 local RegionService = {}
@@ -126,10 +127,8 @@ local function unlockZone(player, payload)
 	if not data.tutorial.done then
 		return { ok = false, error = "Finish the tutorial steps first." }
 	end
-	if data.tutorial.step < 7 then
-		return { ok = false, error = "Finish the tutorial steps first." }
-	end
 	data.zoneUnlocks[zoneId] = true
+	ObjectiveService.track(player, { kind = "zone" })
 	TutorialService.advance(player, "zone")
 	PlayerData.MarkDirty(player)
 	PlayerData.PushState(player)
