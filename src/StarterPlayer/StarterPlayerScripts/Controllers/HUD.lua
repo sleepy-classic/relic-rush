@@ -1,0 +1,326 @@
+--!nocheck
+-- HUD: top status bar, tutorial tracker, bottom navigation and toasts.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+
+local Theme = require(ReplicatedStorage.Shared.Theme)
+local UIBuild = require(ReplicatedStorage.UIAssets.UIBuild)
+local Util = require(ReplicatedStorage.Shared.Util)
+local Regions = require(ReplicatedStorage.Config.Regions)
+local Tutorial = require(ReplicatedStorage.Config.Tutorial)
+
+local HUD = {}
+
+local appRef = nil
+local widgets = {}
+local toasts = {}
+local toastHost = nil
+
+local NAV = {
+	{ id = "MapUI", label = "MAP" },
+	{ id = "CatalogueUI", label = "RELICS" },
+	{ id = "EquipmentUI", label = "GEAR" },
+	{ id = "ResearchUI", label = "LAB" },
+	{ id = "OutpostUI", label = "BASE" },
+	{ id = "ContractUI", label = "JOBS" },
+	{ id = "ProfileUI", label = "PROFILE" },
+	{ id = "SettingsUI", label = "SETTINGS" },
+}
+
+local function pill(parent, caption, accent, width, order)
+	local frame = UIBuild.new("Frame", {
+		Parent = parent,
+		BackgroundColor3 = Theme.Color.PanelAlt,
+		BorderSizePixel = 0,
+		Size = UDim2.fromOffset(width, 40),
+		LayoutOrder = order or 0,
+		ClipsDescendants = true,
+	})
+	UIBuild.corner(frame, Theme.Radius.Small)
+	UIBuild.stroke(frame, Theme.Color.LineSoft, 1)
+	UIBuild.new("Frame", {
+		Parent = frame,
+		BackgroundColor3 = accent,
+		BorderSizePixel = 0,
+		Size = UDim2.new(0, 3, 1, -12),
+		Position = UDim2.fromOffset(0, 6),
+	})
+	local captionLabel = UIBuild.text({
+		Parent = frame,
+		Text = caption,
+		TextSize = 9,
+		TextColor3 = Theme.Color.TextMuted,
+		Position = UDim2.fromOffset(10, 3),
+		Size = UDim2.new(1, -12, 0, 12),
+	})
+	local valueLabel = UIBuild.text({
+		Parent = frame,
+		Text = "--",
+		Font = Theme.Font.Display,
+		TextSize = 17,
+		TextColor3 = Theme.Color.Text,
+		Position = UDim2.fromOffset(10, 16),
+		Size = UDim2.new(1, -12, 0, 22),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	})
+	return { frame = frame, value = valueLabel, caption = captionLabel }
+end
+
+function HUD.toast(text, kind)
+	if not toastHost then
+		return
+	end
+	local accent = Theme.Color.Teal
+	if kind == "warn" then
+		accent = Theme.Color.Amber
+	elseif kind == "error" then
+		accent = Theme.Color.Danger
+	elseif kind == "success" then
+		accent = Theme.Color.Success
+	end
+	local frame = UIBuild.new("Frame", {
+		Parent = toastHost,
+		BackgroundColor3 = Theme.Color.Panel,
+		BackgroundTransparency = 0.05,
+		BorderSizePixel = 0,
+		Size = UDim2.new(1, 0, 0, 42),
+		ClipsDescendants = true,
+	})
+	UIBuild.corner(frame, Theme.Radius.Small)
+	UIBuild.stroke(frame, accent, 1)
+	UIBuild.new("Frame", {
+		Parent = frame,
+		BackgroundColor3 = accent,
+		BorderSizePixel = 0,
+		Size = UDim2.new(0, 3, 1, -10),
+		Position = UDim2.fromOffset(0, 5),
+	})
+	local label = UIBuild.text({
+		Parent = frame,
+		Text = tostring(text),
+		TextSize = 13,
+		TextColor3 = Theme.Color.Text,
+		Position = UDim2.fromOffset(12, 0),
+		Size = UDim2.new(1, -20, 1, 0),
+		TextWrapped = true,
+	})
+	table.insert(toasts, frame)
+	while #toasts > 3 do
+		local oldest = table.remove(toasts, 1)
+		if oldest then
+			oldest:Destroy()
+		end
+	end
+	task.delay(4, function()
+		if frame.Parent then
+			for index, candidate in ipairs(toasts) do
+				if candidate == frame then
+					table.remove(toasts, index)
+					break
+				end
+			end
+			TweenService:Create(frame, TweenInfo.new(0.35), { BackgroundTransparency = 1 }):Play()
+			TweenService:Create(label, TweenInfo.new(0.35), { TextTransparency = 1 }):Play()
+			task.wait(0.4)
+			frame:Destroy()
+		end
+	end)
+end
+
+function HUD.init(app)
+	appRef = app
+	app.ui.toast = HUD.toast
+
+	local gui = app.playerGui:WaitForChild("MainHUD")
+	gui.Enabled = true
+	pcall(function()
+		gui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets
+	end)
+
+	local root = UIBuild.new("Frame", {
+		Parent = gui,
+		Name = "Root",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+	})
+
+	-- Top bar ---------------------------------------------------------------
+	local topBar = UIBuild.new("Frame", {
+		Parent = root,
+		Name = "TopBar",
+		BackgroundColor3 = Theme.Color.Base,
+		BackgroundTransparency = 0.08,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(8, 8),
+		Size = UDim2.new(1, -16, 0, 54),
+	})
+	UIBuild.corner(topBar, Theme.Radius.Card)
+	UIBuild.stroke(topBar, Theme.Color.LineSoft, 1)
+
+	widgets.region = UIBuild.text({
+		Parent = topBar,
+		Text = "MEADOWLANDS",
+		Font = Theme.Font.Display,
+		TextSize = 18,
+		TextColor3 = Theme.Color.Text,
+		Position = UDim2.fromOffset(14, 6),
+		Size = UDim2.new(0.4, -14, 0, 26),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	})
+	widgets.regionSub = UIBuild.text({
+		Parent = topBar,
+		Text = "REGION · SIGNAL OPEN",
+		TextSize = 9,
+		TextColor3 = Theme.Color.TextMuted,
+		Position = UDim2.fromOffset(14, 32),
+		Size = UDim2.new(0.4, -14, 0, 14),
+	})
+
+	local right = UIBuild.new("Frame", {
+		Parent = topBar,
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -10, 0, 7),
+		Size = UDim2.new(0, 318, 0, 40),
+		BackgroundTransparency = 1,
+	})
+	local rightLayout = UIBuild.list(right, 6, true, Enum.HorizontalAlignment.Right)
+	rightLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+
+	widgets.cash = pill(right, "CASH", Theme.Color.Amber, 104, 1)
+	widgets.research = pill(right, "RESEARCH", Theme.Color.Teal, 100, 2)
+	widgets.bag = pill(right, "BAG", Theme.Color.TextMuted, 94, 3)
+
+	-- Profile and settings live in the bottom navigation, which stays reachable
+	-- on small screens and on a controller.
+
+	-- Tutorial tracker ------------------------------------------------------
+	local tracker = UIBuild.new("Frame", {
+		Parent = root,
+		Name = "Tracker",
+		BackgroundColor3 = Theme.Color.Panel,
+		BackgroundTransparency = 0.04,
+		BorderSizePixel = 0,
+		Position = UDim2.fromOffset(8, 70),
+		Size = UDim2.new(0, 336, 0, 78),
+	})
+	UIBuild.corner(tracker, Theme.Radius.Card)
+	UIBuild.stroke(tracker, Theme.Color.AmberDim, 1)
+	UIBuild.new("Frame", {
+		Parent = tracker,
+		BackgroundColor3 = Theme.Color.Amber,
+		BorderSizePixel = 0,
+		Size = UDim2.new(0, 3, 1, 0),
+	})
+	widgets.tracker = tracker
+	widgets.stepCounter = UIBuild.text({
+		Parent = tracker,
+		Text = "STEP 1 OF 7",
+		TextSize = 9,
+		TextColor3 = Theme.Color.Amber,
+		Position = UDim2.fromOffset(12, 6),
+		Size = UDim2.new(1, -90, 0, 12),
+	})
+	widgets.stepTitle = UIBuild.text({
+		Parent = tracker,
+		Text = "Report In",
+		Font = Theme.Font.Display,
+		TextSize = 15,
+		TextColor3 = Theme.Color.Text,
+		Position = UDim2.fromOffset(12, 18),
+		Size = UDim2.new(1, -24, 0, 20),
+	})
+	widgets.stepText = UIBuild.text({
+		Parent = tracker,
+		Text = "",
+		TextSize = 11,
+		TextColor3 = Theme.Color.TextMuted,
+		Position = UDim2.fromOffset(12, 40),
+		Size = UDim2.new(1, -100, 0, 34),
+		TextWrapped = true,
+		TextYAlignment = Enum.TextYAlignment.Top,
+	})
+	widgets.skip = UIBuild.button(tracker, "SKIP", {
+		style = "ghost",
+		size = UDim2.fromOffset(66, 24),
+		position = UDim2.new(1, -76, 0, 8),
+		textSize = 9,
+	})
+	widgets.skip.Activated:Connect(function()
+		app.request("Tutorial", { command = "skip" })
+	end)
+
+	-- Bottom navigation -----------------------------------------------------
+	local nav = UIBuild.new("Frame", {
+		Parent = root,
+		Name = "Nav",
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -8),
+		Size = UDim2.new(1, -16, 0, 58),
+		BackgroundColor3 = Theme.Color.Base,
+		BackgroundTransparency = 0.06,
+		BorderSizePixel = 0,
+	})
+	UIBuild.corner(nav, Theme.Radius.Card)
+	UIBuild.stroke(nav, Theme.Color.LineSoft, 1)
+	local grid = Instance.new("UIGridLayout")
+	grid.CellSize = UDim2.new(1 / #NAV, -8, 1, -8)
+	grid.CellPadding = UDim2.fromOffset(8, 8)
+	grid.SortOrder = Enum.SortOrder.LayoutOrder
+	grid.Parent = nav
+
+	for index, item in ipairs(NAV) do
+		local button = UIBuild.button(nav, item.label, {
+			style = "ghost",
+			size = UDim2.new(1, 0, 1, 0),
+			textSize = 12,
+			layoutOrder = index,
+		})
+		button.Activated:Connect(function()
+			app.openPanel(item.id)
+		end)
+	end
+
+	-- Toast host ------------------------------------------------------------
+	toastHost = UIBuild.new("Frame", {
+		Parent = root,
+		Name = "Toasts",
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0, 8, 1, -76),
+		AnchorPoint = Vector2.new(0, 1),
+		Size = UDim2.new(0, 336, 0, 150),
+		BackgroundTransparency = 1,
+	})
+	local toastLayout = UIBuild.list(toastHost, 6)
+	toastLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
+	toastLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+
+	app.onState(HUD.update)
+end
+
+function HUD.update(state)
+	if not state then
+		return
+	end
+	local region = Regions.get(state.region)
+	widgets.region.Text = string.upper(region and region.name or "UNKNOWN")
+	widgets.regionSub.Text = string.upper(string.format("%s · %d SITES", region and region.name or "", #(state.sites or {})))
+	widgets.cash.value.Text = "$" .. Util.formatNumber(state.cash)
+	widgets.research.value.Text = Util.formatNumber(state.researchPoints)
+	local carry = state.derived and state.derived.carry or 8
+	widgets.bag.value.Text = string.format("%d/%d", #(state.inventory or {}), carry)
+
+	local tutorial = state.tutorial or {}
+	if tutorial.done then
+		widgets.tracker.Visible = false
+	else
+		widgets.tracker.Visible = true
+		local step = Tutorial.steps[tutorial.step]
+		if step then
+			widgets.stepCounter.Text = string.format("STEP %d OF %d", step.id, #Tutorial.steps)
+			widgets.stepTitle.Text = step.title
+			widgets.stepText.Text = step.text
+		end
+	end
+end
+
+return HUD

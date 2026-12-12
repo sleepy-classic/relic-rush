@@ -1,0 +1,136 @@
+{
+  "name": "RelicRush",
+  "tree": {
+    "$className": "DataModel",
+
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "Shared": { "$path": "src/ReplicatedStorage/Shared" },
+      "Config": { "$path": "src/ReplicatedStorage/Config" },
+      "DataDefinitions": { "$path": "src/ReplicatedStorage/DataDefinitions" },
+      "UIAssets": { "$path": "src/ReplicatedStorage/UIAssets" },
+      "Remotes": {
+        "$className": "Folder",
+        "Request": { "$className": "RemoteFunction" },
+        "Push": { "$className": "RemoteEvent" }
+      }
+    },
+
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "Main": { "$path": "src/ServerScriptService/Main.server.lua" },
+      "Services": { "$path": "src/ServerScriptService/Services" },
+      "World": { "$path": "src/ServerScriptService/World" }
+    },
+
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "$properties": {
+        "EnableMouseLockOption": false,
+        "CameraMaxZoomDistance": 60,
+        "CameraMinZoomDistance": 6
+      },
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "ClientMain": { "$path": "src/StarterPlayer/StarterPlayerScripts/ClientMain.client.lua" },
+        "Controllers": { "$path": "src/StarterPlayer/StarterPlayerScripts/Controllers" }
+      }
+    },
+
+    "StarterGui": {
+      "$className": "StarterGui",
+      "MainHUD": {
+        "$className": "ScreenGui",
+        "$properties": { "ResetOnSpawn": false, "IgnoreGuiInset": true, "DisplayOrder": 5, "ZIndexBehavior": "Sibling" }
+      },
+      "MapUI": {
+        "$className": "ScreenGui",
+        "$properties": { "ResetOnSpawn": false, "IgnoreGuiInset": true, "DisplayOrder": 10, "ZIndexBehavior": "Sibling" }
+      },
+      "ScannerUI": {
+        "$className": "ScreenGui",
+        "$properties": { "ResetOnSpawn": false, "IgnoreGuiInset": true, "DisplayOrder": 6, "ZIndexBehavior": "Sibling" }
+      },
+      "ExtractionUI": {
+        "$className": "ScreenGui",
+        "$properties": { "ResetOnSpawn": false, "IgnoreGuiInset": true, "DisplayOrder": 20, "ZIndexBehavior": "Sibling" }
+      },
+      "CatalogueUI": {
+        "$className": "ScreenGui",
+        "$properties": { "ResetOnSpawn": false, "IgnoreGuiInset": true, "DisplayOrder": 10, "ZIndexBehavior": "Sibling" }
+      },
+      "EquipmentUI": {
+        "$className": "ScreenGui",
+        "$properties": { "ResetOnSpawn": false, "IgnoreGuiInset": true, "DisplayOrder": 10, "ZIndexBehavior": "Sibling" }
+      },
+      "ResearchUI": {
+        "$className": "ScreenGui",
+        "$properties": { "ResetOnSpawn": false, "IgnoreGuiInset": true, "DisplayOrder": 10, "ZIndexBehavior": "Sibling" }
+      },
+      "OutpostUI": {
+        "$className": "ScreenGui",
+        "$properties": { "ResetOnSpawn": false, "IgnoreGuiInset": true, "DisplayOrder": 10, "ZIndexBehavior": "Sibling" }
+      },
+      "ContractUI": {
+        "$className": "ScreenGui",
+        "$properties": { "ResetOnSpawn": false, "IgnoreGuiInset": true, "DisplayOrder": 10, "ZIndexBehavior": "Sibling" }
+      },
+      "ProfileUI": {
+        "$className": "ScreenGui",
+        "$properties": { "ResetOnSpawn": false, "IgnoreGuiInset": true, "DisplayOrder": 10, "ZIndexBehavior": "Sibling" }
+      },
+      "SettingsUI": {
+        "$className": "ScreenGui",
+        "$properties": { "ResetOnSpawn": false, "IgnoreGuiInset": true, "DisplayOrder": 10, "ZIndexBehavior": "Sibling" }
+      }
+    },
+
+    "Workspace": {
+      "$className": "Workspace",
+      "$properties": {
+        "StreamingEnabled": true,
+        "StreamingMinRadius": 512,
+        "StreamingTargetRadius": 1024,
+        "Gravity": 196.2
+      },
+      "Regions": { "$className": "Folder" },
+      "DiscoverySites": { "$className": "Folder" },
+      "OutpostTemplates": { "$className": "Folder" },
+      "NPCs": { "$className": "Folder" },
+      "EventLocations": { "$className": "Folder" }
+    },
+
+    "Lighting": {
+      "$className": "Lighting",
+      "$properties": {
+        "Ambient": [0.16, 0.18, 0.21],
+        "OutdoorAmbient": [0.42, 0.46, 0.5],
+        "Brightness": 2.2,
+        "ClockTime": 15.2,
+        "GeographicLatitude": 12,
+        "EnvironmentDiffuseScale": 0.45,
+        "EnvironmentSpecularScale": 0.35,
+        "ShadowSoftness": 0.3
+      },
+      "Atmosphere": {
+        "$className": "Atmosphere",
+        "$properties": {
+          "Density": 0.32,
+          "Offset": 0.1,
+          "Color": [0.78, 0.8, 0.82],
+          "Decay": [0.36, 0.42, 0.48],
+          "Glare": 0.15,
+          "Haze": 1.2
+        }
+      },
+      "Bloom": {
+        "$className": "BloomEffect",
+        "$properties": { "Intensity": 0.35, "Size": 20, "Threshold": 1.1 }
+      },
+      "ColorCorrection": {
+        "$className": "ColorCorrectionEffect",
+        "$properties": { "Brightness": 0, "Contrast": 0.08, "Saturation": 0.04, "TintColor": [1, 0.99, 0.96] }
+      }
+    }
+  }
+}

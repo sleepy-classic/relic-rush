@@ -1,0 +1,210 @@
+--!nocheck
+-- App: client core. Holds the last server state, wraps every remote call,
+-- owns panel routing, toasts and keyboard shortcuts.
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Net = require(ReplicatedStorage.Shared.Net)
+local Theme = require(ReplicatedStorage.Shared.Theme)
+local UIBuild = require(ReplicatedStorage.UIAssets.UIBuild)
+
+local App = {
+	state = nil,
+	player = Players.LocalPlayer,
+	listeners = {},
+	panels = {},
+	panelOrder = {},
+	currentPanel = nil,
+	pending = {},
+	ready = false,
+}
+
+App.ui = {}
+
+local function playerGui()
+	return App.player:WaitForChild("PlayerGui")
+end
+App.playerGui = playerGui()
+
+function App.request(action, payload, silent)
+	if App.pending[action] then
+		return false, nil
+	end
+	App.pending[action] = true
+	local ok, result = pcall(function()
+		return Net.Request:InvokeServer(action, payload or {})
+	end)
+	App.pending[action] = nil
+	if not ok then
+		if not silent then
+			App.toast("Connection problem. Try again.", "error")
+		end
+		return false, nil
+	end
+	if type(result) ~= "table" then
+		if not silent then
+			App.toast("Unexpected server response.", "error")
+		end
+		return false, nil
+	end
+	if not result.ok then
+		if result.error and not silent then
+			App.toast(result.error, "warn")
+		end
+		return false, result
+	end
+	return true, result.data
+end
+
+function App.toast(text, kind)
+	if App.ui.toast then
+		App.ui.toast(text, kind)
+	end
+end
+
+function App.applyState(state)
+	if type(state) ~= "table" then
+		return
+	end
+	App.state = state
+	App.ready = true
+	for _, listener in ipairs(App.listeners) do
+		local ok, err = pcall(listener, state)
+		if not ok then
+			warn("[RelicRush] state listener error: " .. tostring(err))
+		end
+	end
+	if App.currentPanel then
+		local panel = App.panels[App.currentPanel]
+		if panel and panel.render then
+			panel.render(state)
+		end
+	end
+end
+
+function App.onState(listener)
+	table.insert(App.listeners, listener)
+	if App.state then
+		listener(App.state)
+	end
+	return {
+		disconnect = function()
+			for index, candidate in ipairs(App.listeners) do
+				if candidate == listener then
+					table.remove(App.listeners, index)
+					break
+				end
+			end
+		end,
+	}
+end
+
+function App.registerPanel(name, def)
+	def.name = name
+	def.gui.Enabled = false
+	App.panels[name] = def
+	table.insert(App.panelOrder, name)
+	if def.modal then
+		def.modal.close.Activated:Connect(function()
+			App.closePanel()
+		end)
+		def.modal.root.Backdrop.Activated:Connect(function()
+			App.closePanel()
+		end)
+	end
+end
+
+function App.closePanel()
+	if not App.currentPanel then
+		return
+	end
+	local panel = App.panels[App.currentPanel]
+	if panel then
+		panel.gui.Enabled = false
+	end
+	App.currentPanel = nil
+end
+
+function App.openPanel(name)
+	local panel = App.panels[name]
+	if not panel then
+		return
+	end
+	-- The extraction overlay owns the screen while a dig is running.
+	if App.modalBlocked then
+		return
+	end
+	if App.currentPanel == name then
+		App.closePanel()
+		return
+	end
+	App.closePanel()
+	App.currentPanel = name
+	panel.gui.Enabled = true
+	if panel.render and App.state then
+		panel.render(App.state)
+	end
+end
+
+function App.start()
+	local HUD = require(script.Parent.HUD)
+	local Scanner = require(script.Parent.Scanner)
+	local Extraction = require(script.Parent.Extraction)
+	local Panels = require(script.Parent.Panels)
+
+	HUD.init(App)
+	Scanner.init(App)
+	Extraction.init(App)
+	Panels.init(App)
+
+	Net.Push.OnClientEvent:Connect(function(kind, payload)
+		if kind == "state" then
+			App.applyState(payload)
+		elseif kind == "toast" then
+			App.toast(payload.text, payload.kind)
+		end
+	end)
+
+	UserInputService.InputBegan:Connect(function(input, processed)
+		if processed then
+			return
+		end
+		local key = input.KeyCode
+		if key == Enum.KeyCode.M then
+			App.openPanel("MapUI")
+		elseif key == Enum.KeyCode.C then
+			App.openPanel("CatalogueUI")
+		elseif key == Enum.KeyCode.E then
+			App.openPanel("EquipmentUI")
+		elseif key == Enum.KeyCode.R then
+			App.openPanel("ResearchUI")
+		elseif key == Enum.KeyCode.O then
+			App.openPanel("OutpostUI")
+		elseif key == Enum.KeyCode.K then
+			App.openPanel("ContractUI")
+		elseif key == Enum.KeyCode.P then
+			App.openPanel("ProfileUI")
+		elseif key == Enum.KeyCode.Escape then
+			App.closePanel()
+		end
+	end)
+
+	task.spawn(function()
+		-- The server pushes state on join. If that packet was missed, ask once.
+		for _ = 1, 40 do
+			if App.ready then
+				return
+			end
+			local ok, data = App.request("Sync", {}, true)
+			if ok and data then
+				App.applyState(data)
+				return
+			end
+			task.wait(1)
+		end
+	end)
+end
+
+return App
