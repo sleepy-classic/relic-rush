@@ -296,6 +296,7 @@ function App.start()
 	local CameraIntro = require(script.Parent.CameraIntro)
 	local Audio = require(script.Parent.Audio)
 	local TextScale = require(script.Parent.TextScale)
+	local Atmosphere = require(script.Parent.Atmosphere)
 
 	-- The cover goes up first, so the empty sky is never visible.
 	Loading.init(App)
@@ -309,6 +310,7 @@ function App.start()
 	Audio.init(App)
 	TutorialGuide.init(App)
 	CameraIntro.init(App)
+	Atmosphere.init(App)
 
 	App.onState(function(state)
 		local scale = state.settings and state.settings.textScale
@@ -373,6 +375,226 @@ return App
           </Properties>
         </Item>
         <Item class="ModuleScript" referent="9">
+          <Properties>
+            <string name="Name">Atmosphere</string>
+            <string name="Source"><![CDATA[--!nocheck
+-- Atmosphere: the per-region mood. The outpost keeps the values the place was
+-- built with; each region overrides fog, atmosphere and light for its own
+-- look. Nothing is saved and no remote is used. Every set and tween is
+-- guarded, and a failure warns once per property instead of every state push.
+local Lighting = game:GetService("Lighting")
+local TweenService = game:GetService("TweenService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Regions = require(ReplicatedStorage.Config.Regions)
+
+local Atmosphere = {}
+
+local DURATION = 1.2
+local HOME = "meadowlands"
+
+local base = nil
+local atmosphere = nil
+local correction = nil
+local applied = nil
+local warned = {}
+
+local function report(key, err)
+	if warned[key] then
+		return
+	end
+	warned[key] = true
+	warn(string.format("[RelicRush] Atmosphere could not set %s: %s", key, tostring(err)))
+end
+
+local function ensure(class, name)
+	local found = Lighting:FindFirstChild(name)
+	if found and found:IsA(class) then
+		return found
+	end
+	local ok, created = pcall(function()
+		local instance = Instance.new(class)
+		instance.Name = name
+		instance.Parent = Lighting
+		return instance
+	end)
+	if not ok then
+		report(name, created)
+		return found
+	end
+	return created
+end
+
+local function read(instance, property, fallback)
+	if not instance then
+		return fallback
+	end
+	local ok, value = pcall(function()
+		return instance[property]
+	end)
+	if ok and value ~= nil then
+		return value
+	end
+	return fallback
+end
+
+-- Snapshot of the place as it was built, so the outpost mood returns exactly.
+local function capture()
+	local snapshot = {
+		FogStart = read(Lighting, "FogStart", 0),
+		FogEnd = read(Lighting, "FogEnd", 100000),
+		FogColor = read(Lighting, "FogColor", Color3.fromRGB(192, 200, 208)),
+		Ambient = read(Lighting, "Ambient", Color3.fromRGB(51, 56, 61)),
+		OutdoorAmbient = read(Lighting, "OutdoorAmbient", Color3.fromRGB(117, 128, 138)),
+		Brightness = read(Lighting, "Brightness", 2),
+		ClockTime = read(Lighting, "ClockTime", 15),
+		ExposureCompensation = read(Lighting, "ExposureCompensation", 0.2),
+		Density = read(atmosphere, "Density", 0.3),
+		Haze = read(atmosphere, "Haze", 1.5),
+		AtmosphereColor = read(atmosphere, "Color", Color3.fromRGB(224, 217, 201)),
+		Decay = read(atmosphere, "Decay", Color3.fromRGB(107, 102, 92)),
+		Glare = read(atmosphere, "Glare", 0.1),
+		TintColor = read(correction, "TintColor", Color3.fromRGB(255, 252, 242)),
+		Contrast = read(correction, "Contrast", 0.05),
+		Saturation = read(correction, "Saturation", 0.05),
+	}
+	return snapshot
+end
+
+local function tween(instance, goal)
+	if not instance then
+		return
+	end
+	local ok, err = pcall(function()
+		local info = TweenInfo.new(DURATION, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		TweenService:Create(instance, info, goal):Play()
+	end)
+	if not ok then
+		report("tween", err)
+	end
+end
+
+local function clamp01(value)
+	return math.clamp(value or 0, 0, 1)
+end
+
+local function safeColor(value, fallback)
+	if typeof(value) == "Color3" then
+		return value
+	end
+	return fallback
+end
+
+-- Region mood, or the captured outpost mood when the region has none.
+local function moodFor(regionId)
+	local def = Regions.get(regionId)
+	local mood = def and def.mood
+	local sky = def and def.sky
+	if regionId == HOME or not mood then
+		return {
+			fogStart = base.FogStart,
+			fogEnd = base.FogEnd,
+			fogColor = base.FogColor,
+			density = base.Density,
+			haze = base.Haze,
+			color = base.AtmosphereColor,
+			decay = base.Decay,
+			glare = base.Glare,
+			tint = base.TintColor,
+			ambient = base.Ambient,
+			outdoorAmbient = base.OutdoorAmbient,
+			brightness = base.Brightness,
+			clockTime = base.ClockTime,
+			exposure = base.ExposureCompensation,
+			contrast = base.Contrast,
+			saturation = base.Saturation,
+		}
+	end
+	return {
+		fogStart = mood.fogStart,
+		fogEnd = mood.fogEnd,
+		fogColor = mood.fogColor,
+		density = mood.density,
+		haze = mood.haze,
+		color = mood.color,
+		decay = mood.decay,
+		glare = mood.glare,
+		tint = mood.tint,
+		ambient = sky and sky.ambient,
+		outdoorAmbient = sky and sky.outdoorAmbient,
+		brightness = sky and sky.brightness,
+		clockTime = sky and sky.clockTime,
+		exposure = sky and sky.exposure,
+		contrast = nil,
+		saturation = nil,
+	}
+end
+
+local function apply(regionId)
+	local mood = moodFor(regionId)
+	local fogColor = safeColor(mood.fogColor, base.FogColor)
+	local fogStart = math.max(0, mood.fogStart or base.FogStart)
+	local fogEnd = math.max(fogStart + 10, mood.fogEnd or base.FogEnd)
+
+	tween(Lighting, {
+		FogStart = fogStart,
+		FogEnd = fogEnd,
+		FogColor = fogColor,
+	})
+	if mood.ambient then
+		tween(Lighting, {
+			Ambient = safeColor(mood.ambient, base.Ambient),
+			OutdoorAmbient = safeColor(mood.outdoorAmbient, base.OutdoorAmbient),
+			Brightness = mood.brightness or base.Brightness,
+			ClockTime = mood.clockTime or base.ClockTime,
+			ExposureCompensation = mood.exposure or base.ExposureCompensation,
+		})
+	end
+	tween(atmosphere, {
+		Density = clamp01(mood.density or base.Density),
+		Haze = math.clamp(mood.haze or base.Haze, 0, 10),
+		Color = safeColor(mood.color, base.AtmosphereColor),
+		Decay = safeColor(mood.decay, base.Decay),
+		Glare = clamp01(mood.glare or base.Glare),
+	})
+	if correction then
+		local tint = safeColor(mood.tint, base.TintColor)
+		local goal = {
+			TintColor = Color3.new(clamp01(tint.R), clamp01(tint.G), clamp01(tint.B)),
+		}
+		if mood.contrast then
+			goal.Contrast = math.clamp(mood.contrast, -1, 1)
+		end
+		if mood.saturation then
+			goal.Saturation = math.clamp(mood.saturation, -1, 1)
+		end
+		tween(correction, goal)
+	end
+end
+
+function Atmosphere.init(app)
+	atmosphere = ensure("Atmosphere", "Atmosphere")
+	correction = ensure("ColorCorrectionEffect", "ColorCorrection")
+	base = capture()
+	applied = nil
+	app.onState(function(state)
+		local regionId = state and state.region or HOME
+		if regionId == applied then
+			return
+		end
+		applied = regionId
+		local ok, err = pcall(apply, regionId)
+		if not ok then
+			report("apply", err)
+		end
+	end)
+end
+
+return Atmosphere
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="10">
           <Properties>
             <string name="Name">Audio</string>
             <string name="Source"><![CDATA[--!nocheck
@@ -448,7 +670,7 @@ return Audio
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="10">
+        <Item class="ModuleScript" referent="11">
           <Properties>
             <string name="Name">CameraIntro</string>
             <string name="Source"><![CDATA[--!nocheck
@@ -516,7 +738,7 @@ return CameraIntro
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="11">
+        <Item class="ModuleScript" referent="12">
           <Properties>
             <string name="Name">Extraction</string>
             <string name="Source"><![CDATA[--!nocheck
@@ -1247,7 +1469,7 @@ return Extraction
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="12">
+        <Item class="ModuleScript" referent="13">
           <Properties>
             <string name="Name">HUD</string>
             <string name="Source"><![CDATA[--!nocheck
@@ -1658,7 +1880,7 @@ return HUD
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="13">
+        <Item class="ModuleScript" referent="14">
           <Properties>
             <string name="Name">Loading</string>
             <string name="Source"><![CDATA[--!nocheck
@@ -1782,7 +2004,7 @@ return Loading
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="14">
+        <Item class="ModuleScript" referent="15">
           <Properties>
             <string name="Name">Panels</string>
             <string name="Source"><![CDATA[--!nocheck
@@ -3425,7 +3647,7 @@ return Panels
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="15">
+        <Item class="ModuleScript" referent="16">
           <Properties>
             <string name="Name">PlayerLabels</string>
             <string name="Source"><![CDATA[--!nocheck
@@ -3596,7 +3818,7 @@ return PlayerLabels
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="16">
+        <Item class="ModuleScript" referent="17">
           <Properties>
             <string name="Name">Scanner</string>
             <string name="Source"><![CDATA[--!nocheck
@@ -3956,7 +4178,7 @@ return Scanner
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="17">
+        <Item class="ModuleScript" referent="18">
           <Properties>
             <string name="Name">TextScale</string>
             <string name="Source"><![CDATA[--!nocheck
@@ -4012,7 +4234,7 @@ return TextScale
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="18">
+        <Item class="ModuleScript" referent="19">
           <Properties>
             <string name="Name">TutorialGuide</string>
             <string name="Source"><![CDATA[--!nocheck
@@ -4200,7 +4422,7 @@ return TutorialGuide
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="19">
+        <Item class="ModuleScript" referent="20">
           <Properties>
             <string name="Name">WorldLabels</string>
             <string name="Source"><![CDATA[--!nocheck
@@ -4411,11 +4633,11 @@ return WorldLabels
         </Item>
       </Item>
     </Item>
-    <Item class="Folder" referent="20">
+    <Item class="Folder" referent="21">
       <Properties>
         <string name="Name">Config</string>
       </Properties>
-      <Item class="ModuleScript" referent="21">
+      <Item class="ModuleScript" referent="22">
         <Properties>
           <string name="Name">Balance</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -4553,7 +4775,7 @@ return Balance
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="22">
+      <Item class="ModuleScript" referent="23">
         <Properties>
           <string name="Name">Contracts</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -4821,7 +5043,7 @@ return Contracts
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="23">
+      <Item class="ModuleScript" referent="24">
         <Properties>
           <string name="Name">Equipment</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5026,7 +5248,7 @@ return Equipment
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="24">
+      <Item class="ModuleScript" referent="25">
         <Properties>
           <string name="Name">Events</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5097,7 +5319,7 @@ return Events
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="25">
+      <Item class="ModuleScript" referent="26">
         <Properties>
           <string name="Name">Goals</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5153,7 +5375,7 @@ return Goals
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="26">
+      <Item class="ModuleScript" referent="27">
         <Properties>
           <string name="Name">Objectives</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5212,7 +5434,7 @@ return Objectives
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="27">
+      <Item class="ModuleScript" referent="28">
         <Properties>
           <string name="Name">Outpost</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5341,7 +5563,7 @@ return Outpost
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="28">
+      <Item class="ModuleScript" referent="29">
         <Properties>
           <string name="Name">Prestige</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5394,7 +5616,7 @@ return Prestige
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="29">
+      <Item class="ModuleScript" referent="30">
         <Properties>
           <string name="Name">Regions</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5439,6 +5661,26 @@ Regions.defs = {
 			creek = { id = "creek", name = "Creek Dig", blurb = "Wet banks and older ruins. Tutorial unlock.", center = Vector3.new(150, 0, 150), radius = 175, lockedByDefault = true },
 		},
 		unlock = nil,
+		-- Base mood: the values the place was built with. Atmosphere.lua
+		-- snapshots them on join, so returning here restores exactly this.
+		mood = {
+			fogStart = 0,
+			fogEnd = 100000,
+			fogColor = Color3.fromRGB(192, 200, 208),
+			density = 0.3,
+			haze = 1.5,
+			color = Color3.fromRGB(224, 217, 201),
+			decay = Color3.fromRGB(107, 102, 92),
+			glare = 0.1,
+			tint = Color3.fromRGB(255, 252, 242),
+		},
+		sky = {
+			clockTime = 15,
+			brightness = 2,
+			ambient = Color3.fromRGB(51, 56, 61),
+			outdoorAmbient = Color3.fromRGB(117, 128, 138),
+			exposure = 0.2,
+		},
 	},
 	desert = {
 		id = "desert",
@@ -5474,6 +5716,25 @@ Regions.defs = {
 		gate = { x = 0, z = 240 },
 		hazard = "sandstorm",
 		unlock = { cash = 3500, equipment = "reinforced_storage", research = "region_dustfall" },
+		-- Warm dust hanging in the air; the sun is low and wide.
+		mood = {
+			fogStart = 80,
+			fogEnd = 620,
+			fogColor = Color3.fromRGB(219, 199, 158),
+			density = 0.42,
+			haze = 2.4,
+			color = Color3.fromRGB(219, 199, 158),
+			decay = Color3.fromRGB(128, 107, 77),
+			glare = 0.12,
+			tint = Color3.fromRGB(255, 246, 228),
+		},
+		sky = {
+			clockTime = 14,
+			brightness = 2.1,
+			ambient = Color3.fromRGB(66, 61, 51),
+			outdoorAmbient = Color3.fromRGB(140, 128, 107),
+			exposure = 0.25,
+		},
 	},
 	frostline = {
 		id = "frostline",
@@ -5510,6 +5771,25 @@ Regions.defs = {
 		gate = { x = 0, z = 240 },
 		hazard = "cold",
 		unlock = { cash = 12000, equipment = "portable_generator", research = "region_frostline" },
+		-- Cold blue fog and a pale, high sun.
+		mood = {
+			fogStart = 60,
+			fogEnd = 520,
+			fogColor = Color3.fromRGB(184, 209, 235),
+			density = 0.38,
+			haze = 2.0,
+			color = Color3.fromRGB(184, 209, 235),
+			decay = Color3.fromRGB(77, 92, 115),
+			glare = 0.08,
+			tint = Color3.fromRGB(235, 247, 255),
+		},
+		sky = {
+			clockTime = 11,
+			brightness = 1.9,
+			ambient = Color3.fromRGB(51, 58, 66),
+			outdoorAmbient = Color3.fromRGB(128, 140, 150),
+			exposure = 0.15,
+		},
 	},
 	overgrown = {
 		id = "overgrown",
@@ -5546,6 +5826,25 @@ Regions.defs = {
 		shortcut = { x = 0, z = 100, label = "Vine Gate", discoveriesNeeded = 2 },
 		hazard = "maze",
 		unlock = { cash = 35000, equipment = "recovery_cart", research = "region_overgrown" },
+		-- Green haze under a canopy.
+		mood = {
+			fogStart = 70,
+			fogEnd = 560,
+			fogColor = Color3.fromRGB(168, 199, 153),
+			density = 0.44,
+			haze = 2.2,
+			color = Color3.fromRGB(168, 199, 153),
+			decay = Color3.fromRGB(66, 102, 61),
+			glare = 0.1,
+			tint = Color3.fromRGB(242, 255, 235),
+		},
+		sky = {
+			clockTime = 13,
+			brightness = 1.8,
+			ambient = Color3.fromRGB(46, 56, 44),
+			outdoorAmbient = Color3.fromRGB(120, 136, 112),
+			exposure = 0.2,
+		},
 	},
 	voltic = {
 		id = "voltic",
@@ -5586,6 +5885,25 @@ Regions.defs = {
 		gate = { x = 0, z = 250 },
 		hazard = "heat",
 		unlock = { cash = 90000, equipment = "portable_generator", research = "region_voltic" },
+		-- Red heat haze over black rock.
+		mood = {
+			fogStart = 60,
+			fogEnd = 500,
+			fogColor = Color3.fromRGB(184, 128, 107),
+			density = 0.4,
+			haze = 2.1,
+			color = Color3.fromRGB(184, 128, 107),
+			decay = Color3.fromRGB(115, 66, 51),
+			glare = 0.16,
+			tint = Color3.fromRGB(255, 242, 230),
+		},
+		sky = {
+			clockTime = 16.5,
+			brightness = 1.9,
+			ambient = Color3.fromRGB(56, 40, 36),
+			outdoorAmbient = Color3.fromRGB(130, 100, 88),
+			exposure = 0.3,
+		},
 	},
 	astral = {
 		id = "astral",
@@ -5625,6 +5943,25 @@ Regions.defs = {
 		lowGravity = { x = 150, z = 120, radius = 90, multiplier = 0.45 },
 		hazard = "gravity",
 		unlock = { cash = 240000, equipment = "quantum_array", research = "region_astral" },
+		-- Purple night: dark air, a low blue-violet glow.
+		mood = {
+			fogStart = 90,
+			fogEnd = 700,
+			fogColor = Color3.fromRGB(117, 107, 158),
+			density = 0.3,
+			haze = 1.6,
+			color = Color3.fromRGB(117, 107, 158),
+			decay = Color3.fromRGB(56, 51, 102),
+			glare = 0.14,
+			tint = Color3.fromRGB(240, 235, 255),
+		},
+		sky = {
+			clockTime = 0,
+			brightness = 1.2,
+			ambient = Color3.fromRGB(34, 30, 44),
+			outdoorAmbient = Color3.fromRGB(70, 66, 92),
+			exposure = 0.35,
+		},
 	},
 }
 
@@ -5670,7 +6007,7 @@ return Regions
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="30">
+      <Item class="ModuleScript" referent="31">
         <Properties>
           <string name="Name">Research</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5782,7 +6119,7 @@ return Research
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="31">
+      <Item class="ModuleScript" referent="32">
         <Properties>
           <string name="Name">Tutorial</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5846,11 +6183,11 @@ return Tutorial
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="32">
+    <Item class="Folder" referent="33">
       <Properties>
         <string name="Name">DataDefinitions</string>
       </Properties>
-      <Item class="ModuleScript" referent="33">
+      <Item class="ModuleScript" referent="34">
         <Properties>
           <string name="Name">Families</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5944,7 +6281,7 @@ return Families
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="34">
+      <Item class="ModuleScript" referent="35">
         <Properties>
           <string name="Name">Rarities</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6080,7 +6417,7 @@ return Rarities
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="35">
+      <Item class="ModuleScript" referent="36">
         <Properties>
           <string name="Name">Relics</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6368,7 +6705,7 @@ return Relics
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="36">
+      <Item class="ModuleScript" referent="37">
         <Properties>
           <string name="Name">SiteTypes</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6468,26 +6805,26 @@ return SiteTypes
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="37">
+    <Item class="Folder" referent="38">
       <Properties>
         <string name="Name">Remotes</string>
       </Properties>
-      <Item class="RemoteEvent" referent="38">
+      <Item class="RemoteEvent" referent="39">
         <Properties>
           <string name="Name">Push</string>
         </Properties>
       </Item>
-      <Item class="RemoteFunction" referent="39">
+      <Item class="RemoteFunction" referent="40">
         <Properties>
           <string name="Name">Request</string>
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="40">
+    <Item class="Folder" referent="41">
       <Properties>
         <string name="Name">Shared</string>
       </Properties>
-      <Item class="ModuleScript" referent="41">
+      <Item class="ModuleScript" referent="42">
         <Properties>
           <string name="Name">Audio</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6525,7 +6862,7 @@ return Audio
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="42">
+      <Item class="ModuleScript" referent="43">
         <Properties>
           <string name="Name">ContractBoard</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6572,7 +6909,7 @@ return ContractBoard
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="43">
+      <Item class="ModuleScript" referent="44">
         <Properties>
           <string name="Name">ContractProgress</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6631,7 +6968,7 @@ return ContractProgress
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="44">
+      <Item class="ModuleScript" referent="45">
         <Properties>
           <string name="Name">Coolant</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6689,7 +7026,7 @@ return Coolant
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="45">
+      <Item class="ModuleScript" referent="46">
         <Properties>
           <string name="Name">EventReward</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6753,7 +7090,7 @@ return EventReward
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="46">
+      <Item class="ModuleScript" referent="47">
         <Properties>
           <string name="Name">EventSchedule</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6802,7 +7139,7 @@ return EventSchedule
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="47">
+      <Item class="ModuleScript" referent="48">
         <Properties>
           <string name="Name">Goals</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6968,7 +7305,7 @@ return Goals
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="48">
+      <Item class="ModuleScript" referent="49">
         <Properties>
           <string name="Name">Leaderboard</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7012,7 +7349,7 @@ return Leaderboard
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="49">
+      <Item class="ModuleScript" referent="50">
         <Properties>
           <string name="Name">Net</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7031,7 +7368,7 @@ return {
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="50">
+      <Item class="ModuleScript" referent="51">
         <Properties>
           <string name="Name">Objectives</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7117,7 +7454,7 @@ return Objectives
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="51">
+      <Item class="ModuleScript" referent="52">
         <Properties>
           <string name="Name">PlotOwnership</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7195,7 +7532,7 @@ return PlotOwnership
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="52">
+      <Item class="ModuleScript" referent="53">
         <Properties>
           <string name="Name">Prestige</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7355,7 +7692,7 @@ return Prestige
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="53">
+      <Item class="ModuleScript" referent="54">
         <Properties>
           <string name="Name">RegionPlanner</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7593,7 +7930,7 @@ return RegionPlanner
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="54">
+      <Item class="ModuleScript" referent="55">
         <Properties>
           <string name="Name">RegionProgress</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7662,7 +7999,7 @@ return RegionProgress
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="55">
+      <Item class="ModuleScript" referent="56">
         <Properties>
           <string name="Name">RelicRoll</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7746,7 +8083,7 @@ return RelicRoll
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="56">
+      <Item class="ModuleScript" referent="57">
         <Properties>
           <string name="Name">Settings</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7856,7 +8193,7 @@ return Settings
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="57">
+      <Item class="ModuleScript" referent="58">
         <Properties>
           <string name="Name">Signal</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7904,7 +8241,7 @@ return Signal
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="58">
+      <Item class="ModuleScript" referent="59">
         <Properties>
           <string name="Name">Stats</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8035,7 +8372,7 @@ return Stats
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="59">
+      <Item class="ModuleScript" referent="60">
         <Properties>
           <string name="Name">Theme</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8118,7 +8455,7 @@ return Theme
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="60">
+      <Item class="ModuleScript" referent="61">
         <Properties>
           <string name="Name">TutorialFlow</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8182,7 +8519,7 @@ return TutorialFlow
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="61">
+      <Item class="ModuleScript" referent="62">
         <Properties>
           <string name="Name">Util</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8330,7 +8667,7 @@ return Util
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="62">
+      <Item class="ModuleScript" referent="63">
         <Properties>
           <string name="Name">Valuation</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8398,7 +8735,7 @@ return Valuation
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="63">
+      <Item class="ModuleScript" referent="64">
         <Properties>
           <string name="Name">Weather</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8449,11 +8786,11 @@ return Weather
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="64">
+    <Item class="Folder" referent="65">
       <Properties>
         <string name="Name">UIAssets</string>
       </Properties>
-      <Item class="ModuleScript" referent="65">
+      <Item class="ModuleScript" referent="66">
         <Properties>
           <string name="Name">UIBuild</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8822,11 +9159,11 @@ return UIBuild
       </Item>
     </Item>
   </Item>
-  <Item class="ServerScriptService" referent="66">
+  <Item class="ServerScriptService" referent="67">
     <Properties>
       <string name="Name">ServerScriptService</string>
     </Properties>
-    <Item class="Script" referent="67">
+    <Item class="Script" referent="68">
       <Properties>
         <string name="Name">Main</string>
         <token name="RunContext">0</token>
@@ -9047,11 +9384,11 @@ print("[RelicRush] server ready: six regions built, 19 services online, 12 plot 
 ]]></string>
       </Properties>
     </Item>
-    <Item class="Folder" referent="68">
+    <Item class="Folder" referent="69">
       <Properties>
         <string name="Name">Services</string>
       </Properties>
-      <Item class="ModuleScript" referent="69">
+      <Item class="ModuleScript" referent="70">
         <Properties>
           <string name="Name">ContractService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -9250,7 +9587,7 @@ return ContractService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="70">
+      <Item class="ModuleScript" referent="71">
         <Properties>
           <string name="Name">EconomyService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -9462,7 +9799,7 @@ return EconomyService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="71">
+      <Item class="ModuleScript" referent="72">
         <Properties>
           <string name="Name">EquipmentService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -9542,7 +9879,7 @@ return EquipmentService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="72">
+      <Item class="ModuleScript" referent="73">
         <Properties>
           <string name="Name">EventService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -9711,7 +10048,7 @@ return EventService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="73">
+      <Item class="ModuleScript" referent="74">
         <Properties>
           <string name="Name">ExtractionService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -10087,7 +10424,7 @@ return ExtractionService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="74">
+      <Item class="ModuleScript" referent="75">
         <Properties>
           <string name="Name">GoalService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -10179,7 +10516,7 @@ return GoalService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="75">
+      <Item class="ModuleScript" referent="76">
         <Properties>
           <string name="Name">GravityService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -10260,7 +10597,7 @@ return GravityService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="76">
+      <Item class="ModuleScript" referent="77">
         <Properties>
           <string name="Name">LeaderboardService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -10293,7 +10630,7 @@ return LeaderboardService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="77">
+      <Item class="ModuleScript" referent="78">
         <Properties>
           <string name="Name">ObjectiveService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -10350,7 +10687,7 @@ return ObjectiveService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="78">
+      <Item class="ModuleScript" referent="79">
         <Properties>
           <string name="Name">OutpostService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -10404,7 +10741,7 @@ return OutpostService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="79">
+      <Item class="ModuleScript" referent="80">
         <Properties>
           <string name="Name">PlayerDataService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -11116,7 +11453,7 @@ return PlayerData
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="80">
+      <Item class="ModuleScript" referent="81">
         <Properties>
           <string name="Name">PlotService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -11177,7 +11514,7 @@ return PlotService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="81">
+      <Item class="ModuleScript" referent="82">
         <Properties>
           <string name="Name">PrestigeService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -11241,7 +11578,7 @@ return PrestigeService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="82">
+      <Item class="ModuleScript" referent="83">
         <Properties>
           <string name="Name">PurchaseService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -11276,7 +11613,7 @@ return PurchaseService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="83">
+      <Item class="ModuleScript" referent="84">
         <Properties>
           <string name="Name">RegionService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -11451,7 +11788,7 @@ return RegionService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="84">
+      <Item class="ModuleScript" referent="85">
         <Properties>
           <string name="Name">RelicService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -11543,7 +11880,7 @@ return RelicService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="85">
+      <Item class="ModuleScript" referent="86">
         <Properties>
           <string name="Name">ResearchService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -11605,7 +11942,7 @@ return ResearchService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="86">
+      <Item class="ModuleScript" referent="87">
         <Properties>
           <string name="Name">ScannerService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -11836,7 +12173,7 @@ return ScannerService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="87">
+      <Item class="ModuleScript" referent="88">
         <Properties>
           <string name="Name">SecurityService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -11993,7 +12330,7 @@ return Security
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="88">
+      <Item class="ModuleScript" referent="89">
         <Properties>
           <string name="Name">TutorialService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -12083,11 +12420,11 @@ return TutorialService
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="89">
+    <Item class="Folder" referent="90">
       <Properties>
         <string name="Name">World</string>
       </Properties>
-      <Item class="ModuleScript" referent="90">
+      <Item class="ModuleScript" referent="91">
         <Properties>
           <string name="Name">BuildKit</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -12229,7 +12566,615 @@ return BuildKit
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="91">
+      <Item class="ModuleScript" referent="92">
+        <Properties>
+          <string name="Name">LandmarkKit</string>
+          <string name="Source"><![CDATA[--!nocheck
+-- LandmarkKit: one real structure per landmark kind for the five expansion
+-- regions. Every piece is a part with a real material and the region palette,
+-- and every piece rests on the ground at y = 0. Labels, lights, paths and the
+-- ground itself belong to RegionArt. Only the maze returns a part: its
+-- shortcut gate, which RegionBuilder records for the late unlock.
+local BuildKit = require(script.Parent.BuildKit)
+
+local LandmarkKit = {}
+
+local function p(parent, name, size, cframe, key, options)
+	return BuildKit.part(parent, name, size, cframe, key, options)
+end
+
+-- A part that stands on the ground plane: the bottom face sits at y = lift.
+local function place(parent, name, size, base, x, z, key, color, options)
+	options = options or {}
+	local lift = options.lift or 0
+	local cframe = base * CFrame.new(x, lift + size.Y * 0.5, z)
+	if options.yaw then
+		cframe = cframe * CFrame.Angles(0, math.rad(options.yaw), 0)
+	end
+	local part = p(parent, name, size, cframe, key, options)
+	if color then
+		part.Color = color
+	end
+	return part
+end
+
+-- A leaning piece. The lift keeps the lowest corner on the ground.
+local function lean(parent, name, size, base, x, z, key, color, degrees, height, options)
+	options = options or {}
+	local radians = math.rad(degrees)
+	local drop = math.abs(math.sin(radians)) * (height * 0.5 + size.X * 0.5)
+	local cframe = base * CFrame.new(x, height * 0.5 + drop + 0.1, z) * CFrame.Angles(radians, 0, 0)
+	local part = p(parent, name, size, cframe, key, options)
+	if color then
+		part.Color = color
+	end
+	return part
+end
+
+local function makeRandom(seed)
+	local state = math.abs(math.floor(seed or 1)) % 2147483647
+	if state <= 0 then
+		state = state + 2147483646
+	end
+	return function()
+		state = (16807 * state) % 2147483647
+		return (state - 1) / 2147483646
+	end
+end
+
+local function paletteOf(def)
+	local palette = def and def.palette or {}
+	return {
+		base = palette.base or Color3.fromRGB(150, 140, 120),
+		accent = palette.accent or Color3.fromRGB(190, 150, 90),
+		dark = palette.dark or Color3.fromRGB(90, 84, 80),
+		glow = palette.glow or Color3.fromRGB(240, 200, 120),
+	}
+end
+
+-- Sandstone colonnade that has slumped into the sand.
+local function ruin(model, def, landmark, base)
+	local color = paletteOf(def)
+	local random = makeRandom(landmark.x * 31 + landmark.z * 17)
+	place(model, "RuinFloor", Vector3.new(24, 0.8, 20), base, 0, 0, "StoneDark", color.dark)
+	place(model, "RuinStep", Vector3.new(28, 0.5, 24), base, 0, 0, "Sandstone", color.base, { lift = 0 })
+	place(model, "RuinStepTop", Vector3.new(24, 0.5, 20), base, 0, 0, "Sandstone", color.base, { lift = 0.5 })
+	for index = 1, 6 do
+		local angle = math.rad(index * 60)
+		local x = math.cos(angle) * 9.4
+		local z = math.sin(angle) * 9.4
+		local height = 6 + (index % 3) * 3
+		place(model, "Pillar", Vector3.new(2.2, height, 2.2), base, x, z, "Sandstone", color.base, { lift = 0.8 })
+		place(model, "PillarBase", Vector3.new(3.2, 0.7, 3.2), base, x, z, "StoneDark", color.dark, { lift = 0.8 })
+		if index % 2 == 0 then
+			place(model, "Capital", Vector3.new(3, 0.8, 3), base, x, z, "StoneDark", color.dark, { lift = 0.8 + height })
+		end
+	end
+	-- Two pillars have fallen: one drum on the ground, one slumped lintel.
+	local drum = place(model, "FallenDrum", Vector3.new(2.2, 5, 2.2), base, -13, 6, "Sandstone", color.base, { yaw = 34 })
+	drum.CFrame = base * CFrame.new(-13, 1.1, 6) * CFrame.Angles(0, math.rad(34), math.rad(90))
+	place(model, "SlumpedLintel", Vector3.new(11, 1.4, 2.4), base, 4, -10, "StoneDark", color.dark, { lift = 0.8, yaw = -12 })
+	place(model, "Altar", Vector3.new(4, 1.6, 4), base, 0, 0, "Stone", color.dark, { lift = 1.3 })
+	place(model, "AltarGlow", Vector3.new(2.2, 0.3, 2.2), base, 0, 0, "NeonAmber", color.glow, { lift = 2.9 })
+	place(model, "SandDrift", Vector3.new(9, 2.4, 7), base, -6, 8, "Sandstone", color.base, { yaw = 18 })
+	BuildKit.ball(model, "Drift", Vector3.new(12, 3.4, 9), base * CFrame.new(-5, 1.5, 8), "Sandstone", { canCollide = false }).Color = color.base
+	for index = 1, 3 do
+		place(model, "Rubble", Vector3.new(1.6, 1.1, 1.6), base, (random() * 16) - 8, (random() * 12) - 6, "Stone", color.dark, {
+			yaw = random() * 60,
+		})
+	end
+end
+
+-- A dune ridge of soft sand with a glassy crust.
+local function dune(model, def, landmark, base)
+	local color = paletteOf(def)
+	local scale = landmark.scale or 40
+	-- Domes, not spheres: each one rests its lowest point on the ground.
+	BuildKit.ball(model, "DuneA", Vector3.new(scale * 0.95, 15, scale * 0.62), base * CFrame.new(-6, 7.3, 4), "Sandstone", {
+		canCollide = false,
+	}).Color = color.base
+	BuildKit.ball(model, "DuneB", Vector3.new(scale * 0.8, 18, scale * 0.5), base * CFrame.new(8, 8.8, -6), "Sandstone", {
+		canCollide = false,
+	}).Color = color.accent
+	BuildKit.ball(model, "DuneC", Vector3.new(scale * 0.5, 9, scale * 0.4), base * CFrame.new(-14, 4.3, -10), "Sandstone", {
+		canCollide = false,
+	}).Color = color.base
+	place(model, "DuneSpine", Vector3.new(scale * 0.7, 1.6, 4), base, 0, 0, "Sandstone", color.accent, { yaw = -8 })
+	place(model, "GlassCrust", Vector3.new(scale * 0.34, 0.3, scale * 0.22), base, 2, 8, "Glass", color.glow, {
+		transparency = 0.35,
+		yaw = 12,
+	})
+	place(model, "DeadTrunk", Vector3.new(0.7, 7, 0.7), base, -18, -12, "WoodDark", color.dark, {})
+	place(model, "DeadBranchA", Vector3.new(0.4, 4, 0.4), base, -20, -12, "WoodDark", color.dark, { yaw = 0 })
+	place(model, "DeadBranchB", Vector3.new(0.35, 3.4, 0.35), base, -16.4, -12.6, "WoodDark", color.dark, {})
+	for index = 1, 4 do
+		place(model, "DuneRock", Vector3.new(2.4, 1.4, 2), base, -20 + index * 9, 12 + (index % 2) * 3, "Stone", color.dark, { yaw = index * 21 })
+	end
+end
+
+-- A broken canyon wall with a walkable gap.
+local function wall(model, def, landmark, base)
+	local color = paletteOf(def)
+	local width = landmark.scale or 26
+	local span = width * 1.5
+	for index = -1, 1 do
+		local height = 9 + (index + 1) * 3
+		local x = index * (span / 3 + 1.5)
+		place(model, "CanyonWall", Vector3.new(span / 3, height, 6), base, x, 0, "Sandstone", color.base, { yaw = index * 4 })
+		place(model, "WallCap", Vector3.new(span / 3 + 0.6, 0.6, 6.6), base, x, 0, "StoneDark", color.dark, { lift = height })
+		if index ~= 0 then
+			place(model, "WallFoot", Vector3.new(span / 3 + 1.2, 1.2, 7.4), base, x, 0, "Stone", color.dark)
+		end
+	end
+	place(model, "CanyonFloor", Vector3.new(span + 14, 0.6, 16), base, 0, 0, "Sandstone", color.base)
+	for index = 1, 4 do
+		place(model, "Talus", Vector3.new(1.8 + index * 0.4, 1.2 + index * 0.3, 2), base, -span * 0.4 + index * 5, 6 + (index % 2) * 2, "Stone", color.dark, {
+			yaw = index * 27,
+		})
+	end
+	place(model, "CanyonShade", Vector3.new(span * 0.7, 0.2, 5), base, 0, -2, "StoneDark", color.dark, { lift = 0.6, transparency = 0.25 })
+end
+
+-- A survey tower: four legs, a platform, a mast and a lit cabin.
+local function tower(model, def, landmark, base)
+	local color = paletteOf(def)
+	local scale = landmark.scale or 22
+	local height = 16 + scale * 0.4
+	local legSpread = math.min(6, scale * 0.28)
+	place(model, "TowerPad", Vector3.new(legSpread * 2 + 5, 1, legSpread * 2 + 5), base, 0, 0, "StoneDark", color.dark)
+	for _, corner in ipairs({ { -1, -1 }, { 1, -1 }, { -1, 1 }, { 1, 1 } }) do
+		place(model, "TowerLeg", Vector3.new(0.9, height, 0.9), base, corner[1] * legSpread, corner[2] * legSpread, "Metal", color.dark, {
+			reflectance = 0.2,
+			lift = 1,
+		})
+	end
+	for level = 1, 2 do
+		local y = 1 + level * (height / 3)
+		place(model, "BraceX", Vector3.new(legSpread * 2, 0.4, 0.4), base, 0, -legSpread, "MetalDark", color.dark, { lift = y, reflectance = 0.15 })
+		place(model, "BraceZ", Vector3.new(0.4, 0.4, legSpread * 2), base, legSpread, 0, "MetalDark", color.dark, { lift = y, reflectance = 0.15 })
+	end
+	place(model, "Platform", Vector3.new(legSpread * 2 + 2.4, 0.6, legSpread * 2 + 2.4), base, 0, 0, "Metal", color.dark, {
+		lift = height,
+		reflectance = 0.2,
+	})
+	place(model, "Cabin", Vector3.new(5, 4, 5), base, 0, 0, "MetalDark", color.base, { lift = height + 0.6, reflectance = 0.12 })
+	place(model, "CabinRoof", Vector3.new(5.8, 0.5, 5.8), base, 0, 0, "Metal", color.accent, { lift = height + 4.6, reflectance = 0.25 })
+	place(model, "CabinWindow", Vector3.new(3, 1.2, 0.3), base, 0, 2.55, "Glass", color.glow, {
+		lift = height + 2.4,
+		transparency = 0.25,
+	})
+	place(model, "Mast", Vector3.new(0.5, 10, 0.5), base, 1.6, -1.6, "Metal", color.dark, { lift = height + 4.6, reflectance = 0.25 })
+	place(model, "MastLamp", Vector3.new(1.4, 1.4, 1.4), base, 1.6, -1.6, "NeonTeal", color.glow, { lift = height + 14.4 })
+	place(model, "Ladder", Vector3.new(0.9, height, 0.2), base, -legSpread - 0.6, 0, "MetalDark", color.dark, { lift = 1 })
+	for rung = 1, 5 do
+		place(model, "Rung", Vector3.new(1.2, 0.16, 0.16), base, -legSpread - 0.6, 0, "Metal", color.dark, { lift = 2 + rung * 2 })
+	end
+	place(model, "ToolCrate", Vector3.new(2.2, 2, 2.2), base, legSpread * 0.4, legSpread + 2.6, "WoodPlanks", color.base, { yaw = 12 })
+end
+
+-- A ring of cache markers around a low casket or a crystal cluster.
+local function field(model, def, landmark, base)
+	local color = paletteOf(def)
+	local scale = landmark.scale or 18
+	local radius = math.max(10, scale * 0.7)
+	local astral = def and def.id == "astral"
+	for index = 1, 6 do
+		local angle = math.rad(index * 60)
+		local x = math.cos(angle) * radius
+		local z = math.sin(angle) * radius
+		place(model, "FieldStone", Vector3.new(2.2, 3 + (index % 3), 1.6), base, x, z, "Slate", color.dark, { yaw = index * 37 })
+		place(model, "FieldCap", Vector3.new(1, 0.4, 1), base, x, z, "NeonAmber", color.glow, { lift = 3 + (index % 3) })
+	end
+	place(model, "FieldFloor", Vector3.new(radius * 2, 0.3, radius * 2), base, 0, 0, "Slate", color.base)
+	if astral then
+		place(model, "CrystalCore", Vector3.new(3, 6, 3), base, 0, 0, "Crystal", color.glow, { lift = 0.3 })
+		place(model, "CrystalShardA", Vector3.new(1.4, 4, 1.4), base, 2.6, 1.4, "Crystal", color.accent, { lift = 0.3, yaw = 20 })
+		place(model, "CrystalShardB", Vector3.new(1.2, 3.2, 1.2), base, -2.4, -1.8, "Crystal", color.accent, { lift = 0.3, yaw = -24 })
+	else
+		place(model, "CacheChest", Vector3.new(5, 3.2, 4), base, 0, 0, "WoodPlanks", color.base)
+		place(model, "CacheLid", Vector3.new(5.4, 0.5, 4.4), base, 0, 0, "Metal", color.accent, { lift = 3.2, yaw = 6, reflectance = 0.2 })
+		place(model, "CacheBand", Vector3.new(5.2, 0.4, 0.4), base, 0, 0, "MetalDark", color.dark, { lift = 2.2 })
+	end
+	for index = 1, 3 do
+		place(model, "LooseStone", Vector3.new(1.4, 0.9, 1.4), base, radius * 0.5 * math.cos(index), radius * 0.6, "Stone", color.dark, { yaw = index * 40 })
+	end
+end
+
+-- A field of leaning ice shards.
+local function spire(model, def, landmark, base)
+	local color = paletteOf(def)
+	local random = makeRandom(landmark.x * 13 + landmark.z * 29)
+	local astral = def and def.id == "astral"
+	local key = astral and "Slate" or "Crystal"
+	place(model, "SpireBase", Vector3.new(landmark.scale * 0.9, 1.2, landmark.scale * 0.9), base, 0, 0, "StoneDark", color.dark)
+	for index = 1, 6 do
+		local angle = math.rad(index * 60 + 12)
+		local radius = 5 + random() * (landmark.scale * 0.4)
+		local height = 8 + random() * 12
+		local width = 4 - index * 0.3
+		local x = math.cos(angle) * radius
+		local z = math.sin(angle) * radius
+		local shard = place(model, "SpireShard", Vector3.new(width, height, width), base, x, z, key, color.base, {
+			yaw = index * 27,
+		})
+		shard.CFrame = base * CFrame.new(x, height * 0.5 + 0.4, z) * CFrame.Angles(math.rad(4), math.rad(index * 27), math.rad(5))
+		place(model, "SpireTip", Vector3.new(1.1, 2.2, 1.1), base, x, z, "NeonTeal", color.glow, { lift = height - 0.4 })
+	end
+	place(model, "SpireRock", Vector3.new(4, 2.4, 3.4), base, -landmark.scale * 0.4, landmark.scale * 0.35, "Rock", color.dark, { yaw = 24 })
+	if not astral then
+		place(model, "SnowBank", Vector3.new(7, 1.2, 5), base, landmark.scale * 0.35, -landmark.scale * 0.3, "Glass", color.base, {
+			transparency = 0.35,
+			yaw = -18,
+		})
+	end
+end
+
+-- A small hut: walls with a door gap, a metal roof, a mast and a lamp.
+local function hut(model, def, landmark, base)
+	local color = paletteOf(def)
+	local size = landmark.scale or 18
+	local span = math.max(12, size * 0.7)
+	place(model, "HutFloor", Vector3.new(span + 2, 1, span + 2), base, 0, 0, "StoneDark", color.dark)
+	place(model, "HutFloorTop", Vector3.new(span, 0.3, span), base, 0, 0, "WoodPlanks", color.base, { lift = 1 })
+	place(model, "HutWallBack", Vector3.new(span, 7, 0.8), base, 0, -span * 0.5, "WoodPlanks", color.base, { lift = 1 })
+	place(model, "HutWallLeft", Vector3.new(0.8, 7, span), base, -span * 0.5, 0, "WoodPlanks", color.base, { lift = 1 })
+	place(model, "HutWallRight", Vector3.new(0.8, 7, span), base, span * 0.5, 0, "WoodPlanks", color.base, { lift = 1 })
+	place(model, "HutWallFrontA", Vector3.new(span * 0.32, 7, 0.8), base, -span * 0.3, span * 0.5, "WoodPlanks", color.base, { lift = 1 })
+	place(model, "HutWallFrontB", Vector3.new(span * 0.32, 7, 0.8), base, span * 0.3, span * 0.5, "WoodPlanks", color.base, { lift = 1 })
+	place(model, "HutLintel", Vector3.new(span * 0.4, 0.9, 0.9), base, 0, span * 0.5, "Timber", color.dark, { lift = 6.4 })
+	place(model, "HutRoof", Vector3.new(span + 3, 0.8, span + 3), base, 0, 0, "Metal", color.accent, { lift = 8, reflectance = 0.2 })
+	place(model, "HutRoofRidge", Vector3.new(span + 3.6, 0.5, 1.2), base, 0, 0, "MetalDark", color.dark, { lift = 8.8, reflectance = 0.15 })
+	place(model, "HutWindow", Vector3.new(0.3, 1.6, 2.4), base, -span * 0.5, -1.2, "Glass", color.glow, { lift = 3.4, transparency = 0.3 })
+	place(model, "HutLamp", Vector3.new(1, 1, 1), base, 0, span * 0.5 + 0.7, "NeonAmber", color.glow, { lift = 6.4 })
+	place(model, "HutMast", Vector3.new(0.35, 6, 0.35), base, span * 0.42, -span * 0.42, "Metal", color.dark, { lift = 8.8, reflectance = 0.25 })
+	place(model, "HutMastArm", Vector3.new(2.4, 0.25, 0.25), base, span * 0.42 - 1, -span * 0.42, "MetalDark", color.dark, { lift = 14 })
+	place(model, "HutCrate", Vector3.new(2.2, 2.2, 2.2), base, span * 0.5 + 2.4, span * 0.3, "WoodPlanks", color.base, { yaw = 14 })
+	place(model, "HutBarrel", Vector3.new(1.8, 2.2, 1.8), base, -span * 0.5 - 2.2, span * 0.1, "Wood", color.dark)
+end
+
+-- A cave mouth in a rock face with a cold glow inside.
+local function cave(model, def, landmark, base)
+	local color = paletteOf(def)
+	local size = landmark.scale or 26
+	local height = size * 0.9
+	place(model, "CaveFace", Vector3.new(size, height, 4), base, 0, size * 0.4, "Rock", color.dark)
+	place(model, "CavePillarA", Vector3.new(4, height, 5), base, -size * 0.55, size * 0.4, "Rock", color.base, { yaw = 6 })
+	place(model, "CavePillarB", Vector3.new(4.4, height * 1.1, 5), base, size * 0.55, size * 0.4, "Rock", color.base, { yaw = -8 })
+	place(model, "CaveLintel", Vector3.new(size + 8, 3.4, 5.4), base, 0, size * 0.4, "Rock", color.dark, { lift = height * 0.92 })
+	place(model, "CaveStep", Vector3.new(size * 0.8, 0.8, 6), base, 0, size * 0.62, "Stone", color.dark)
+	place(model, "CaveGlow", Vector3.new(size * 0.4, height * 0.5, 0.6), base, 0, size * 0.2, "NeonTeal", color.glow, { transparency = 0.25 })
+	place(model, "CaveFloor", Vector3.new(size * 0.7, 0.4, size * 0.4), base, 0, size * 0.15, "Slate", color.base, { lift = 0.8 })
+	for index = 1, 3 do
+		place(model, "IceCrag", Vector3.new(1.6, 5 - index, 1.6), base, -size * 0.4 + index * 3, size * 0.66, "Crystal", color.base, {
+			lift = 0.8,
+			yaw = index * 24,
+		})
+	end
+	place(model, "CaveIce", Vector3.new(size * 0.9, 1.2, 7), base, 0, size * 0.75, "Glass", color.base, { transparency = 0.4 })
+end
+
+-- A cliff shrine on a stepped plinth.
+local function shrine(model, def, landmark, base)
+	local color = paletteOf(def)
+	local size = math.max(14, landmark.scale or 18)
+	place(model, "ShrineStepA", Vector3.new(size * 1.5, 0.8, size * 1.5), base, 0, 0, "Slate", color.dark)
+	place(model, "ShrineStepB", Vector3.new(size * 1.2, 0.9, size * 1.2), base, 0, 0, "Stone", color.base, { lift = 0.8 })
+	place(model, "ShrineFloor", Vector3.new(size, 0.6, size), base, 0, 0, "Stone", color.base, { lift = 1.7 })
+	for index = 1, 4 do
+		local x = (index % 2 == 0) and size * 0.34 or -size * 0.34
+		local z = (index < 3) and size * 0.34 or -size * 0.34
+		place(model, "ShrinePost", Vector3.new(1.4, size * 0.7, 1.4), base, x, z, "Stone", color.accent, { lift = 2.3 })
+	end
+	place(model, "ShrineRoof", Vector3.new(size * 1.05, 0.9, size * 1.05), base, 0, 0, "Slate", color.dark, { lift = 2.3 + size * 0.7 })
+	place(model, "ShrineRoofCap", Vector3.new(size * 0.4, 0.6, size * 0.4), base, 0, 0, "StoneDark", color.dark, { lift = 2.9 + size * 0.7 })
+	place(model, "ShrineAltar", Vector3.new(3.4, 1.4, 3.4), base, 0, 0, "StoneDark", color.dark, { lift = 2.3 })
+	place(model, "ShrineOrb", Vector3.new(2, 2, 2), base, 0, 0, "NeonTeal", color.glow, { lift = 3.7 })
+	place(model, "ShrineBrazierA", Vector3.new(2, 2.2, 2), base, -size * 0.6, size * 0.5, "Stone", color.dark)
+	place(model, "ShrineBrazierB", Vector3.new(2, 2.2, 2), base, size * 0.6, -size * 0.5, "Stone", color.dark)
+	place(model, "ShrineFlameA", Vector3.new(1, 1.2, 1), base, -size * 0.6, size * 0.5, "NeonAmber", color.glow, { lift = 2.2 })
+	place(model, "ShrineFlameB", Vector3.new(1, 1.2, 1), base, size * 0.6, -size * 0.5, "NeonAmber", color.glow, { lift = 2.2 })
+	place(model, "ShrineSnow", Vector3.new(size * 1.4, 0.35, size * 0.8), base, 0, -size * 0.7, "Glass", color.base, { transparency = 0.3 })
+end
+
+-- Temple gate: broad steps, tall pillars, a root-split lintel and vines.
+local function temple(model, def, landmark, base)
+	local color = paletteOf(def)
+	local size = landmark.scale or 26
+	for step = 1, 3 do
+		local width = size * 1.4 - step * 2
+		place(model, "TempleStep", Vector3.new(width, 1, width), base, 0, 0, "Slate", color.dark, { lift = (step - 1) * 1 })
+	end
+	local top = 3
+	for index = 1, 4 do
+		local x = (index % 2 == 0) and size * 0.42 or -size * 0.42
+		local z = (index < 3) and -size * 0.3 or size * 0.3
+		local height = 14 - (index % 2) * 4
+		place(model, "TemplePillar", Vector3.new(2.8, height, 2.8), base, x, z, "Sandstone", color.accent, { lift = top })
+		place(model, "TemplePillarFoot", Vector3.new(3.6, 0.8, 3.6), base, x, z, "StoneDark", color.dark, { lift = top })
+		if index % 2 == 0 then
+			place(model, "TemplePillarCap", Vector3.new(3.6, 0.7, 3.6), base, x, z, "StoneDark", color.dark, { lift = top + height })
+		end
+	end
+	place(model, "TempleLintel", Vector3.new(size * 1.1, 1.8, 3), base, 0, -size * 0.3, "Sandstone", color.base, { lift = top + 12 })
+	place(model, "TempleLintelCrack", Vector3.new(2, 2.6, 3.2), base, -2, -size * 0.3, "StoneDark", color.dark, { lift = top + 10.4 })
+	place(model, "TempleDoorLeft", Vector3.new(size * 0.28, 9, 0.9), base, -size * 0.15, -size * 0.3, "StoneDark", color.dark, { lift = top })
+	place(model, "TempleDoorRight", Vector3.new(size * 0.22, 8, 0.9), base, size * 0.2, -size * 0.3, "StoneDark", color.dark, { lift = top })
+	place(model, "TempleGlow", Vector3.new(3, 0.8, 3), base, 0, -size * 0.3, "NeonTeal", color.glow, { lift = top })
+	-- Roots split the stone and hang from the lintel.
+	for index = 1, 4 do
+		local x = -size * 0.35 + index * size * 0.22
+		place(model, "TempleRoot", Vector3.new(0.7, 5 + index, 0.7), base, x, -size * 0.3 + 1, "Wood", color.dark, { lift = top })
+		place(model, "TempleVine", Vector3.new(0.5, 4 + index, 0.5), base, x + 0.6, -size * 0.3 - 0.8, "Grass", color.base, { lift = top + 6 })
+	end
+	for index = 1, 3 do
+		place(model, "TempleMoss", Vector3.new(5 - index, 0.25, 4), base, -size * 0.4 + index * 4, size * 0.5, "Grass", color.base, { lift = 3 })
+	end
+end
+
+-- Three wall rings with gaps and the late shortcut gate.
+local function maze(model, def, landmark, base)
+	local color = paletteOf(def)
+	local random = makeRandom(90210)
+	for ring, half in ipairs({ 40, 70, 100 }) do
+		local gap = 16
+		local height = 11
+		for _, side in ipairs({ "north", "south", "east", "west" }) do
+			local gapSide = (ring + #side) % 2 == 0
+			for segment = 1, 2 do
+				local length = half - gap / 2
+				local offset = (segment == 1) and -(gap / 2 + length / 2) or (gap / 2 + length / 2)
+				if side == "north" or side == "south" then
+					local z = (side == "north") and half or -half
+					local wallX = gapSide and offset or offset * 0.6
+					place(model, "MazeWall", Vector3.new(length, height, 3), base, wallX, z, "StoneDark", color.dark)
+					-- Moss sits on the wall, not in the gap beside it.
+					place(model, "MazeMoss", Vector3.new(2.4, 1.4, 3.4), base, wallX, z, "Grass", color.base, { lift = height - 1.4 })
+				else
+					local x = (side == "east") and half or -half
+					place(model, "MazeWall", Vector3.new(3, height, length), base, x, gapSide and offset or offset * 0.6, "StoneDark", color.dark)
+				end
+			end
+		end
+	end
+	place(model, "MazePlinth", Vector3.new(14, 3, 14), base, 0, 0, "StoneDark", color.dark)
+	place(model, "MazePlinthTop", Vector3.new(11, 0.5, 11), base, 0, 0, "Stone", color.base, { lift = 3 })
+	place(model, "MazeCore", Vector3.new(4, 5, 4), base, 0, 0, "Stone", color.accent, { lift = 3.5 })
+	place(model, "MazeCoreGlow", Vector3.new(2.4, 2.4, 2.4), base, 0, 0, "NeonTeal", color.glow, { lift = 6 })
+	for index = 1, 4 do
+		local angle = math.rad(index * 90 + 20)
+		place(model, "MazeRoot", Vector3.new(1, 6, 1), base, math.cos(angle) * 22, math.sin(angle) * 22, "Wood", color.dark, { yaw = index * 30 })
+	end
+	local spot = landmark.shortcut or { x = 0, z = 100 }
+	local gate = place(model, "ShortcutGate", Vector3.new(16, 11, 3), base, spot.x, spot.z, "Glass", color.glow, { transparency = 0.35 })
+	gate.Material = Enum.Material.ForceField
+	BuildKit.signFace(gate, Enum.NormalId.Front, "VINE GATE · CLOSED", { color = color.glow })
+	local randomAngle = math.rad(random() * 60)
+	place(model, "GateFrameA", Vector3.new(1.6, 13, 1.6), base, spot.x - 8.6, spot.z, "StoneDark", color.dark, { lift = 0, yaw = math.deg(randomAngle) * 0 })
+	place(model, "GateFrameB", Vector3.new(1.6, 13, 1.6), base, spot.x + 8.6, spot.z, "StoneDark", color.dark, {})
+	return gate
+end
+
+-- A root arch over a jungle track.
+local function arch(model, def, landmark, base)
+	local color = paletteOf(def)
+	local size = landmark.scale or 22
+	place(model, "ArchFootA", Vector3.new(6, 1.2, 6), base, -size * 0.5, 0, "Stone", color.dark)
+	place(model, "ArchFootB", Vector3.new(6, 1.2, 6), base, size * 0.5, 0, "Stone", color.dark)
+	place(model, "ArchLegA", Vector3.new(3, size, 3), base, -size * 0.5, 0, "StoneDark", color.base, { lift = 1.2 })
+	place(model, "ArchLegB", Vector3.new(3, size, 3), base, size * 0.5, 0, "StoneDark", color.base, { lift = 1.2 })
+	place(model, "ArchBeam", Vector3.new(size + 8, 2.6, 4), base, 0, 0, "StoneDark", color.base, { lift = 1.2 + size })
+	place(model, "ArchKeystone", Vector3.new(3, 3, 4.4), base, 0, 0, "Stone", color.dark, { lift = 1.2 + size - 0.4 })
+	place(model, "ArchRootA", Vector3.new(1.4, 7, 1.4), base, -size * 0.3, 1.6, "Wood", color.dark, { yaw = 12 })
+	place(model, "ArchRootB", Vector3.new(1.2, 5, 1.2), base, size * 0.34, 1.9, "Wood", color.dark, { yaw = -16 })
+	place(model, "ArchVineA", Vector3.new(0.6, 8, 0.6), base, -size * 0.2, 0.6, "Grass", color.accent, { lift = 1.2 + size - 7 })
+	place(model, "ArchVineB", Vector3.new(0.5, 5, 0.5), base, size * 0.1, 0.4, "Grass", color.accent, { lift = 1.2 + size - 4 })
+	place(model, "ArchGlow", Vector3.new(4, 0.4, 1.2), base, 0, 0, "NeonTeal", color.glow, { lift = 1.2 + size + 2.6 })
+	place(model, "ArchPath", Vector3.new(6, 0.3, size * 1.2), base, 0, 0, "Stone", color.dark, { lift = 1.2 })
+	for index = 1, 3 do
+		place(model, "ArchMoss", Vector3.new(3, 0.3, 2), base, -4 + index * 3, -2.4, "Grass", color.base, { lift = 1.4 })
+	end
+end
+
+-- Basalt columns around a glowing vent.
+local function columns(model, def, landmark, base)
+	local color = paletteOf(def)
+	place(model, "ColumnFloor", Vector3.new(46, 0.8, 46), base, 0, 0, "Slate", color.dark)
+	for index = 1, 6 do
+		local angle = math.rad(index * 60)
+		local x = math.cos(angle) * 14
+		local z = math.sin(angle) * 14
+		local height = 8 + (index % 4) * 4
+		place(model, "BasaltColumn", Vector3.new(4, height, 4), base, x, z, "Slate", color.base, { yaw = index * 15 })
+		place(model, "ColumnCap", Vector3.new(4.6, 0.6, 4.6), base, x, z, "Slate", color.dark, { lift = height })
+		if index % 3 == 0 then
+			place(model, "BrokenColumn", Vector3.new(3.6, 3, 3.6), base, x * 1.5, z * 1.5, "Slate", color.base, { yaw = 40 })
+		end
+	end
+	place(model, "VentRim", Vector3.new(10, 1.6, 10), base, 0, 0, "Slate", color.dark)
+	place(model, "VentMouth", Vector3.new(4, 1, 4), base, 0, 0, "NeonAmber", color.glow, { lift = 1.6 })
+	place(model, "VentRamp", Vector3.new(3, 0.6, 6), base, 0, 6, "Slate", color.dark)
+	for index = 1, 4 do
+		place(model, "LavaCrack", Vector3.new(1.2, 0.15, 8 - index), base, -18 + index * 9, -12 + index * 3, "NeonAmber", color.glow, {
+			lift = 0.8,
+			yaw = index * 22,
+		})
+	end
+end
+
+-- A cone vent with steam, rock shards and a small pylon.
+local function vent(model, def, landmark, base)
+	local color = paletteOf(def)
+	local size = landmark.scale or 22
+	BuildKit.ball(model, "VentCone", Vector3.new(size, size * 0.9, size), base * CFrame.new(0, size * 0.45 - 0.2, 0), "Slate", { canCollide = false }).Color = color.base
+	place(model, "VentRim", Vector3.new(size * 0.5, 1.4, size * 0.5), base, 0, 0, "Slate", color.dark)
+	place(model, "VentMouth", Vector3.new(size * 0.3, 0.6, size * 0.3), base, 0, 0, "NeonAmber", color.glow, { lift = 1.4 })
+	for index = 1, 4 do
+		local puff = place(model, "VentSteam", Vector3.new(5 - index * 0.6, 2.6, 5 - index * 0.6), base, index * 1.6, 0, "Glass", color.base, {
+			lift = 3 + index * 4,
+			transparency = 0.55 + index * 0.06,
+			canCollide = false,
+		})
+		puff:SetAttribute("ArtFloating", true)
+	end
+	for index = 1, 5 do
+		local angle = math.rad(index * 72 + 18)
+		place(model, "VentShard", Vector3.new(1.8, 6 - index * 0.6, 1.8), base, math.cos(angle) * size * 0.55, math.sin(angle) * size * 0.55, "Rock", color.dark, {
+			yaw = index * 30,
+		})
+	end
+	place(model, "VentPylon", Vector3.new(0.8, 9, 0.8), base, -size * 0.7, size * 0.4, "Metal", color.dark, { reflectance = 0.2 })
+	place(model, "VentPylonArm", Vector3.new(3, 0.4, 0.4), base, -size * 0.7 + 1, size * 0.4, "MetalDark", color.dark, { lift = 8.6 })
+	place(model, "VentPylonLamp", Vector3.new(0.8, 0.8, 0.8), base, -size * 0.7 + 2.4, size * 0.4, "NeonAmber", color.glow, { lift = 8.4 })
+	place(model, "VentAsh", Vector3.new(9, 0.3, 7), base, size * 0.6, -size * 0.5, "Slate", color.dark, { lift = 0.2 })
+end
+
+-- A crater rim of tilted shards around a glowing floor.
+local function crater(model, def, landmark, base)
+	local color = paletteOf(def)
+	local radius = landmark.scale or 40
+	local random = makeRandom(landmark.x * 7 + landmark.z * 11)
+	for tier = 1, 2 do
+		local count = 12
+		for index = 1, count do
+			local angle = math.rad(index * (360 / count) + tier * 9)
+			local x = math.cos(angle) * (radius - tier * 6)
+			local z = math.sin(angle) * (radius - tier * 6)
+			local height = 5 + tier * 3 + random() * 4
+			local width = radius * 0.26 - tier * 1.4
+			local shard = place(model, "CraterRim", Vector3.new(width, height, radius * 0.12), base, x, z, "Rock", tier == 1 and color.dark or color.base, {
+				yaw = math.deg(angle) + 90,
+			})
+			shard.CFrame = base * CFrame.new(x, height * 0.55, z) * CFrame.Angles(0, angle + math.rad(90), math.rad(tier == 1 and 6 or -5))
+		end
+	end
+	place(model, "CraterFloor", Vector3.new(radius * 1.2, 0.5, radius * 1.2), base, 0, 0, "Slate", color.base)
+	place(model, "CraterGlow", Vector3.new(radius * 0.5, 0.3, radius * 0.5), base, 0, 0, "NeonAmber", color.glow, { lift = 0.5, transparency = 0.25 })
+	for index = 1, 4 do
+		local angle = math.rad(index * 90 + 30)
+		place(model, "CraterRock", Vector3.new(3, 2, 3), base, math.cos(angle) * radius * 0.55, math.sin(angle) * radius * 0.55, "Rock", color.dark, { yaw = index * 33 })
+	end
+	place(model, "CraterSpire", Vector3.new(2, 7, 2), base, radius * 0.2, -radius * 0.18, "Crystal", color.accent, { yaw = 14 })
+	if def and def.id == "astral" then
+		for index = 1, 3 do
+			local rock = BuildKit.ball(model, "FloatingStone", Vector3.new(4 - index, 3, 4 - index), base * CFrame.new(-radius * 0.3 + index * 6, 12 + index * 4, radius * 0.4), "Rock", {
+				canCollide = false,
+				castShadow = true,
+			})
+			rock.Color = color.dark
+			rock:SetAttribute("ArtFloating", true)
+		end
+	end
+end
+
+-- A shallow low-gravity bowl with floating stone plates.
+local function bowl(model, def, landmark, base)
+	local color = paletteOf(def)
+	local radius = landmark.scale or 44
+	local random = makeRandom(landmark.x * 19 + landmark.z * 23)
+	BuildKit.cylinder(model, "BowlFloor", Vector3.new(1, radius * 1.7, radius * 1.7), base * CFrame.new(0, 0.5, 0) * CFrame.Angles(0, 0, math.rad(90)), "Slate", {
+		canCollide = true,
+	}).Color = color.base
+	place(model, "BowlInlay", Vector3.new(radius * 0.6, 0.2, radius * 0.6), base, 0, 0, "NeonTeal", color.glow, { lift = 1.05 })
+	for index = 1, 8 do
+		local angle = math.rad(index * 45)
+		local x = math.cos(angle) * radius
+		local z = math.sin(angle) * radius
+		place(model, "BowlRim", Vector3.new(radius * 0.34, 3.4 + (index % 3), 2.6), base, x, z, "Slate", color.dark, { yaw = index * 45 })
+		place(model, "BowlRimCap", Vector3.new(radius * 0.36, 0.5, 2.9), base, x, z, "NeonTeal", color.glow, { lift = 3.4 + (index % 3) })
+	end
+	for index = 1, 4 do
+		local angle = math.rad(index * 90 + 20)
+		local stone = place(model, "BowlHover", Vector3.new(4 - index * 0.4, 2, 4 - index * 0.4), base, math.cos(angle) * radius * 0.45, math.sin(angle) * radius * 0.45, "Slate", color.dark, {
+			lift = 7 + random() * 6,
+			canCollide = false,
+			yaw = index * 27,
+		})
+		stone:SetAttribute("ArtFloating", true)
+	end
+	place(model, "BowlCrystal", Vector3.new(2.4, 5, 2.4), base, 0, radius * 0.3, "Crystal", color.accent, { yaw = 18 })
+end
+
+-- A fallen beacon: a tilted mast, broken arm and a lit lens on the ground.
+local function beacon(model, def, landmark, base)
+	local color = paletteOf(def)
+	local height = landmark.scale or 30
+	place(model, "BeaconPad", Vector3.new(12, 1.2, 12), base, 0, 0, "Slate", color.dark)
+	place(model, "BeaconPadTop", Vector3.new(9, 0.4, 9), base, 0, 0, "MetalDark", color.base, { lift = 1.2, reflectance = 0.1 })
+	local mast = place(model, "BeaconMast", Vector3.new(2.4, height, 2.4), base, 0, 0, "Metal", color.dark, { lift = 1.6, reflectance = 0.25 })
+	mast.CFrame = base * CFrame.new(0, height * 0.5 + 0.4, 0) * CFrame.Angles(math.rad(9), 0, math.rad(-6))
+	place(model, "BeaconRingA", Vector3.new(4, 0.5, 4), base, 0, 0, "MetalDark", color.base, { lift = 7, reflectance = 0.2 })
+	place(model, "BeaconRingB", Vector3.new(3.4, 0.5, 3.4), base, 0, 0, "MetalDark", color.base, { lift = height * 0.55, reflectance = 0.2 })
+	place(model, "BeaconLens", Vector3.new(3.6, 3.6, 3.6), base, 1.2, 0, "NeonTeal", color.glow, { lift = height * 0.72, canCollide = false })
+	place(model, "BeaconArm", Vector3.new(11, 1, 1), base, -6, 3, "Metal", color.dark, { lift = 0.8, reflectance = 0.2, yaw = 28 })
+	place(model, "BeaconDebrisA", Vector3.new(4, 0.6, 2.4), base, 5, -4, "MetalDark", color.base, { yaw = -18 })
+	place(model, "BeaconDebrisB", Vector3.new(3, 0.5, 1.6), base, -4, -5, "MetalDark", color.base, { yaw = 42 })
+	place(model, "BeaconCable", Vector3.new(0.4, 0.4, 9), base, -2.4, 4, "MetalDark", color.dark, { yaw = 12 })
+	place(model, "BeaconCrystal", Vector3.new(1.6, 4, 1.6), base, 4.4, 2.6, "Crystal", color.accent, { yaw = 22 })
+	for index = 1, 3 do
+		place(model, "BeaconRock", Vector3.new(2.4, 1.4, 2), base, -8 + index * 6, -7 - index, "Rock", color.dark, { yaw = index * 31 })
+	end
+end
+
+-- A geothermal stack: metal chimney with glowing vent slots.
+local function stack(model, def, landmark, base)
+	local color = paletteOf(def)
+	local size = landmark.scale or 28
+	place(model, "StackPad", Vector3.new(size * 0.9, 1.4, size * 0.9), base, 0, 0, "Slate", color.dark)
+	place(model, "StackHall", Vector3.new(size * 0.7, 9, size * 0.5), base, 2, 0, "Metal", color.base, { lift = 1.4, reflectance = 0.2 })
+	place(model, "StackHallRoof", Vector3.new(size * 0.76, 0.5, size * 0.56), base, 2, 0, "MetalDark", color.dark, { lift = 10.4, reflectance = 0.15 })
+	place(model, "StackChimneyA", Vector3.new(6, size * 0.6, 6), base, -size * 0.22, 0, "Metal", color.dark, { lift = 1.4, reflectance = 0.25 })
+	place(model, "StackChimneyB", Vector3.new(5, size * 0.4, 5), base, -size * 0.22, 0, "MetalDark", color.base, { lift = 1.4 + size * 0.6, reflectance = 0.2 })
+	place(model, "StackCap", Vector3.new(6.4, 0.7, 6.4), base, -size * 0.22, 0, "Metal", color.accent, { lift = 1.4 + size, reflectance = 0.25 })
+	for index = 1, 3 do
+		place(model, "StackSlot", Vector3.new(0.4, 1.4, 4), base, -size * 0.22 + 2.9, 0, "NeonAmber", color.glow, {
+			lift = 4 + index * 4,
+		})
+	end
+	place(model, "StackPipe", Vector3.new(size * 0.6, 1.6, 1.6), base, size * 0.1, size * 0.3, "Metal", color.dark, { lift = 7.4, reflectance = 0.2 })
+	place(model, "StackValve", Vector3.new(2.4, 2.4, 2.4), base, size * 0.42, size * 0.3, "Copper", color.accent, { lift = 6.2, shape = Enum.PartType.Ball })
+	place(model, "StackLadder", Vector3.new(0.9, 9, 0.2), base, size * 0.3, -size * 0.24, "MetalDark", color.dark, { lift = 1.4 })
+	for rung = 1, 4 do
+		place(model, "StackRung", Vector3.new(1.2, 0.14, 0.14), base, size * 0.3, -size * 0.24, "Metal", color.dark, { lift = 2.4 + rung * 2 })
+	end
+	place(model, "StackLamp", Vector3.new(1, 1, 1), base, size * 0.3, size * 0.18, "NeonAmber", color.glow, { lift = 10 })
+	place(model, "StackVent", Vector3.new(3, 0.4, 3), base, -size * 0.22, 0, "NeonAmber", color.glow, { lift = 1.4 + size + 0.7 })
+	place(model, "StackCrate", Vector3.new(2, 1.8, 2), base, size * 0.42, -size * 0.3, "MetalDark", color.dark, { yaw = 16 })
+end
+
+local builders = {
+	ruin = ruin,
+	dune = dune,
+	wall = wall,
+	tower = tower,
+	field = field,
+	spire = spire,
+	hut = hut,
+	cave = cave,
+	shrine = shrine,
+	temple = temple,
+	maze = maze,
+	arch = arch,
+	columns = columns,
+	vent = vent,
+	crater = crater,
+	bowl = bowl,
+	beacon = beacon,
+	stack = stack,
+}
+
+function LandmarkKit.Build(model, def, landmark, base)
+	local builder = builders[landmark.kind]
+	if not builder then
+		return nil
+	end
+	return builder(model, def, landmark, base)
+end
+
+return LandmarkKit
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="93">
         <Properties>
           <string name="Name">MeadowlandsBuilder</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -12291,7 +13236,7 @@ return MeadowlandsBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="92">
+      <Item class="ModuleScript" referent="94">
         <Properties>
           <string name="Name">OutpostBuilder</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -12500,7 +13445,7 @@ return OutpostBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="93">
+      <Item class="ModuleScript" referent="95">
         <Properties>
           <string name="Name">OutpostLayout</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -12567,7 +13512,7 @@ return OutpostLayout
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="94">
+      <Item class="ModuleScript" referent="96">
         <Properties>
           <string name="Name">OutpostSite</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -12845,57 +13790,688 @@ return OutpostSite
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="95">
+      <Item class="ModuleScript" referent="97">
+        <Properties>
+          <string name="Name">RegionArt</string>
+          <string name="Source"><![CDATA[--!nocheck
+-- RegionArt: the art pass for the five expansion regions. Each region gets a
+-- readable identity from one screenshot: its own ground, ridge, route, spawn
+-- pad, return gate, five real landmarks and scattered dressing. Parts only,
+-- real materials, Reflectance on metal only, Neon only for accents.
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local BuildKit = require(script.Parent.BuildKit)
+local LandmarkKit = require(script.Parent.LandmarkKit)
+
+local RegionArt = {}
+
+-- One material and colour set per region. Keys are WorldPalette material keys.
+local THEMES = {
+	desert = {
+		ground = { key = "Sand", color = Color3.fromRGB(212, 180, 126) },
+		ridge = { key = "Sandstone", color = Color3.fromRGB(188, 150, 96), dark = Color3.fromRGB(148, 114, 70) },
+		path = { key = "Sandstone", color = Color3.fromRGB(228, 202, 152) },
+		accent = "NeonAmber",
+	},
+	frostline = {
+		ground = { key = "Snow", color = Color3.fromRGB(232, 240, 248) },
+		ridge = { key = "Ice", color = Color3.fromRGB(184, 212, 232), dark = Color3.fromRGB(124, 156, 180) },
+		path = { key = "Cobblestone", color = Color3.fromRGB(198, 214, 226) },
+		accent = "NeonTeal",
+	},
+	overgrown = {
+		ground = { key = "Grass", color = Color3.fromRGB(82, 116, 70) },
+		ridge = { key = "Rock", color = Color3.fromRGB(70, 92, 64), dark = Color3.fromRGB(50, 66, 48) },
+		path = { key = "Gravel", color = Color3.fromRGB(128, 118, 90) },
+		accent = "NeonTeal",
+	},
+	voltic = {
+		ground = { key = "Basalt", color = Color3.fromRGB(58, 50, 52) },
+		ridge = { key = "Basalt", color = Color3.fromRGB(44, 38, 40), dark = Color3.fromRGB(30, 26, 28) },
+		path = { key = "Slate", color = Color3.fromRGB(54, 48, 50) },
+		accent = "NeonAmber",
+	},
+	astral = {
+		ground = { key = "Slate", color = Color3.fromRGB(54, 48, 64) },
+		ridge = { key = "StoneDark", color = Color3.fromRGB(42, 38, 52), dark = Color3.fromRGB(30, 26, 38) },
+		path = { key = "Slate", color = Color3.fromRGB(98, 90, 118) },
+		accent = "NeonTeal",
+	},
+}
+
+local function randomFor(def)
+	local state = 0
+	for index = 1, #def.id do
+		state = (state * 131 + string.byte(def.id, index)) % 2147483647
+	end
+	state = math.max(1, state)
+	return function()
+		state = (16807 * state) % 2147483647
+		return (state - 1) / 2147483646
+	end
+end
+
+local function make(model, name, size, cframe, key, color, options)
+	local instance = BuildKit.part(model, name, size, cframe, key, options)
+	if color then
+		instance.Color = color
+	end
+	return instance
+end
+
+-- A part whose bottom face sits on the region floor (y = 0 in local space).
+local function seated(model, name, size, origin, x, z, key, color, yaw, options)
+	local cframe = origin * CFrame.new(x, size.Y * 0.5, z)
+	if yaw and yaw ~= 0 then
+		cframe = cframe * CFrame.Angles(0, yaw, 0)
+	end
+	return make(model, name, size, cframe, key, color, options)
+end
+
+local function label(model, origin, name, x, y, z, title, detail, kind, distance)
+	return BuildKit.labelAnchor(model, name, origin * CFrame.new(x, y, z), title, detail, kind, distance or 22)
+end
+
+local function glowOf(def)
+	return def.palette.glow
+end
+
+-- The region floor: a thick plate whose top face is y = 0, so every other
+-- builder can seat a part with centre y = height / 2.
+local function groundPlate(model, def, theme, origin)
+	return make(model, "GroundPlate", Vector3.new(def.size.X - 40, 4, def.size.Z - 40), origin * CFrame.new(0, -2, 0), theme.ground.key, theme.ground.color)
+end
+
+-- ===== Ground ==============================================================
+local groundDetail = {}
+
+groundDetail.desert = function(model, def, theme, origin, random)
+	groundPlate(model, def, theme, origin)
+	-- Long dunes: a chain of low domes with a sandstone crest.
+	for index = 1, 9 do
+		local angle = random() * math.pi * 2
+		local radius = 110 + random() * 210
+		local x = math.cos(angle) * radius
+		local z = math.sin(angle) * radius
+		local length = 70 + random() * 90
+		local height = 7 + random() * 7
+		local dune = BuildKit.ball(model, "Dune", Vector3.new(length, height, 44 + random() * 26), origin * CFrame.new(x, 0, z) * CFrame.Angles(0, angle, 0), "Sand", {
+			canCollide = false,
+			castShadow = true,
+		})
+		dune.Color = theme.ground.color
+		make(model, "DuneCrest", Vector3.new(length * 0.5, 1.2, 5), origin * CFrame.new(x, height * 0.42, z) * CFrame.Angles(0, angle, 0), "Sandstone", theme.ridge.color, {
+			canCollide = false,
+		})
+	end
+	-- Sandstone shelves half buried in the sand.
+	for index = 1, 8 do
+		local angle = random() * math.pi * 2
+		local radius = 80 + random() * 240
+		local size = Vector3.new(8 + random() * 12, 4 + random() * 5, 5 + random() * 7)
+		seated(model, "SandstoneShelf", size, origin, math.cos(angle) * radius, math.sin(angle) * radius, "Sandstone", theme.ridge.color, angle + 0.4, {
+			canCollide = true,
+		})
+	end
+	-- Dead trees: a leaning trunk with three bare branches.
+	for index = 1, 6 do
+		local angle = random() * math.pi * 2
+		local radius = 130 + random() * 190
+		local x, z = math.cos(angle) * radius, math.sin(angle) * radius
+		local lean = CFrame.Angles(math.rad(random() * 8 - 4), angle, math.rad(random() * 10 - 5))
+		local trunk = make(model, "DeadTrunk", Vector3.new(1.6, 9 + random() * 4, 1.6), origin * CFrame.new(x, 4.8, z) * lean, "WoodDark", Color3.fromRGB(96, 76, 54))
+		for branch = 1, 3 do
+			local branchCFrame = trunk.CFrame * CFrame.new(0, 3 + branch * 1.4, 0) * CFrame.Angles(0, branch * 2.1, math.rad(46 + branch * 6))
+			make(model, "DeadBranch", Vector3.new(0.7, 3.4, 0.7), branchCFrame * CFrame.new(0, 1.7, 0), "WoodDark", Color3.fromRGB(88, 70, 50), {
+				canCollide = false,
+			})
+		end
+	end
+	-- Collapsed caravan: a broken cart, a fallen mast and a cargo crate.
+	local cartBase = origin * CFrame.new(-90, 0, 46)
+	make(model, "CartBed", Vector3.new(11, 0.9, 5.5), cartBase * CFrame.new(0, 1.6, 0) * CFrame.Angles(math.rad(12), 0, math.rad(16)), "WoodPlanks", Color3.fromRGB(146, 112, 78))
+	for wheel = 1, 2 do
+		local hoop = BuildKit.cylinder(model, "CartWheel", Vector3.new(0.8, 3.6, 3.6), cartBase * CFrame.new(wheel * 4 - 2.4, 1.5, -3) * CFrame.Angles(0, 0, math.rad(90)) * CFrame.Angles(0, math.rad(20), 0), "WoodDark", {
+			canCollide = false,
+		})
+		hoop.Color = Color3.fromRGB(110, 86, 60)
+	end
+	local mast = make(model, "CaravanMast", Vector3.new(0.8, 14, 0.8), cartBase * CFrame.new(6, 2.4, 4) * CFrame.Angles(0, 0, math.rad(64)), "Wood", Color3.fromRGB(120, 94, 64))
+	make(model, "CaravanCloth", Vector3.new(6, 0.4, 4), mast.CFrame * CFrame.new(0, 3.2, 0), "Cloth", Color3.fromRGB(196, 168, 122), {
+		canCollide = false,
+	})
+	make(model, "CargoCrate", Vector3.new(4.4, 3.4, 4.4), cartBase * CFrame.new(-8, 1.7, -3) * CFrame.Angles(0, 0.5, 0), "WoodPlanks", Color3.fromRGB(158, 120, 84))
+	make(model, "CrateBand", Vector3.new(4.8, 0.5, 4.8), cartBase * CFrame.new(-8, 3.2, -3) * CFrame.Angles(0, 0.5, 0), "MetalDark", Color3.fromRGB(92, 82, 70), {
+		canCollide = false,
+	})
+end
+
+groundDetail.frostline = function(model, def, theme, origin, random)
+	groundPlate(model, def, theme, origin)
+	-- Snow drifts and bare rock where the wind scours the ground.
+	for index = 1, 10 do
+		local angle = random() * math.pi * 2
+		local radius = 100 + random() * 220
+		local drift = BuildKit.ball(model, "SnowDrift", Vector3.new(40 + random() * 60, 4 + random() * 5, 24 + random() * 30), origin * CFrame.new(math.cos(angle) * radius, 0.4, math.sin(angle) * radius) * CFrame.Angles(0, angle, 0), "Snow", {
+			canCollide = false,
+		})
+		drift.Color = Color3.fromRGB(238, 245, 252)
+	end
+	for index = 1, 7 do
+		local angle = random() * math.pi * 2
+		local radius = 90 + random() * 250
+		local size = Vector3.new(9 + random() * 10, 5 + random() * 7, 7 + random() * 9)
+		seated(model, "BareRock", size, origin, math.cos(angle) * radius, math.sin(angle) * radius, "StoneDark", theme.ridge.dark, angle, {
+			canCollide = true,
+		})
+	end
+	-- Ice crags: clear shards that catch the cold light.
+	for index = 1, 14 do
+		local angle = random() * math.pi * 2
+		local radius = 70 + random() * 270
+		local height = 4 + random() * 9
+		local shard = make(model, "IceCrag", Vector3.new(2 + random() * 2, height, 1.6 + random() * 2), origin * CFrame.new(math.cos(angle) * radius, height * 0.5, math.sin(angle) * radius) * CFrame.Angles(math.rad(random() * 18 - 9), angle, math.rad(random() * 22 - 11)), "Ice", {
+			canCollide = false,
+		})
+		shard.Color = Color3.fromRGB(196, 226, 244)
+		shard.Transparency = 0.15
+	end
+	-- Frozen masts: a pole in a snow mound with an ice cap.
+	for index = 1, 5 do
+		local angle = index * 1.25
+		local radius = 150 + (index % 3) * 60
+		local x, z = math.cos(angle) * radius, math.sin(angle) * radius
+		seated(model, "MastMound", Vector3.new(6, 1.6, 6), origin, x, z, "Snow", Color3.fromRGB(232, 240, 246))
+		make(model, "FrozenMast", Vector3.new(0.8, 16, 0.8), origin * CFrame.new(x, 8, z), "Metal", Color3.fromRGB(142, 156, 170), {
+			reflectance = 0.2,
+		})
+		local cap = make(model, "MastIceCap", Vector3.new(1.6, 2.4, 1.6), origin * CFrame.new(x, 17, z) * CFrame.Angles(0, 0.6, 0), "Ice", Color3.fromRGB(204, 232, 246), {
+			canCollide = false,
+		})
+		cap.Transparency = 0.1
+	end
+	-- Research crate stack left by the survey team.
+	local crate = origin * CFrame.new(150, 0, 60)
+	make(model, "SupplyCrate", Vector3.new(4, 3, 3.4), crate * CFrame.new(0, 1.5, 0) * CFrame.Angles(0, 0.3, 0), "WoodPlanks", Color3.fromRGB(158, 138, 110))
+	make(model, "SupplyCrateTop", Vector3.new(3.4, 2.4, 3), crate * CFrame.new(0.4, 3.8, 0.2) * CFrame.Angles(0, -0.2, 0), "Metal", Color3.fromRGB(126, 146, 164), {
+		reflectance = 0.15,
+	})
+	make(model, "CrateLamp", Vector3.new(1, 1, 1), crate * CFrame.new(0, 5.6, 0), "NeonTeal", Color3.fromRGB(160, 228, 244), {
+		canCollide = false,
+	})
+end
+
+groundDetail.overgrown = function(model, def, theme, origin, random)
+	groundPlate(model, def, theme, origin)
+	-- Jungle floor: low mounds, leaf litter patches and ferns.
+	for index = 1, 12 do
+		local angle = random() * math.pi * 2
+		local radius = 80 + random() * 240
+		local mound = BuildKit.ball(model, "JungleMound", Vector3.new(36 + random() * 40, 4 + random() * 4, 26 + random() * 28), origin * CFrame.new(math.cos(angle) * radius, 0.2, math.sin(angle) * radius) * CFrame.Angles(0, angle, 0), "Grass", {
+			canCollide = false,
+		})
+		mound.Color = Color3.fromRGB(74, 106, 62)
+	end
+	for index = 1, 10 do
+		local angle = random() * math.pi * 2
+		local radius = 60 + random() * 280
+		seated(model, "Litter", Vector3.new(6 + random() * 8, 0.3, 5 + random() * 8), origin, math.cos(angle) * radius, math.sin(angle) * radius, "Dirt", Color3.fromRGB(104, 86, 62), angle, {
+			canCollide = false,
+		})
+	end
+	-- Roots that break out of the ground and arch over a fallen log.
+	for index = 1, 8 do
+		local angle = random() * math.pi * 2
+		local radius = 90 + random() * 240
+		local x, z = math.cos(angle) * radius, math.sin(angle) * radius
+		local root = make(model, "Root", Vector3.new(1.4, 8 + random() * 8, 1.4), origin * CFrame.new(x, 3, z) * CFrame.Angles(math.rad(34 + random() * 20), angle, 0), "WoodDark", Color3.fromRGB(88, 70, 48))
+		root.CanCollide = false
+		root.Name = "Root"
+	end
+	local log = make(model, "FallenLog", Vector3.new(20, 3.6, 3.6), origin * CFrame.new(120, 1.8, -70) * CFrame.Angles(0, 0.8, 0), "Wood", Color3.fromRGB(108, 84, 58))
+	BuildKit.cylinder(model, "LogEnd", Vector3.new(3.4, 3.6, 3.6), log.CFrame * CFrame.new(10, 0, 0) * CFrame.Angles(0, 0, math.rad(90)), "WoodDark", {
+		canCollide = false,
+	})
+	for index = 1, 4 do
+		local offset = (index - 2.5) * 4
+		make(model, "LogMoss", Vector3.new(3, 0.5, 2), log.CFrame * CFrame.new(offset, 2, 0), "Grass", Color3.fromRGB(96, 132, 74), {
+			canCollide = false,
+		})
+	end
+	-- Fallen statue: a plinth with the body, head and a broken arm on the floor.
+	local statue = origin * CFrame.new(-140, 0, -40)
+	seated(model, "StatuePlinth", Vector3.new(10, 2.4, 10), origin, -140, -40, "StoneDark", theme.ridge.dark)
+	make(model, "StatueBody", Vector3.new(6, 2.6, 14), statue * CFrame.new(0, 3.4, 0) * CFrame.Angles(math.rad(78), math.rad(14), 0), "Stone", Color3.fromRGB(150, 150, 138))
+	make(model, "StatueHead", Vector3.new(3.4, 3.4, 3.4), statue * CFrame.new(0.4, 1.8, -9) * CFrame.Angles(math.rad(30), math.rad(40), math.rad(15)), "Stone", Color3.fromRGB(158, 156, 144))
+	make(model, "StatueArm", Vector3.new(2.2, 2.2, 7), statue * CFrame.new(3.6, 1.1, 5) * CFrame.Angles(0, math.rad(34), math.rad(6)), "Stone", Color3.fromRGB(146, 146, 134))
+	make(model, "StatueMoss", Vector3.new(4, 0.4, 5), statue * CFrame.new(-0.4, 4.8, 2), "Grass", Color3.fromRGB(92, 128, 70), {
+		canCollide = false,
+	})
+
+	-- Light shafts: tall, very faint cones under the canopy gaps.
+	for index = 1, 4 do
+		local angle = index * 1.5
+		local radius = 140 + index * 20
+		local shaft = make(model, "LightShaft", Vector3.new(10, 60, 10), origin * CFrame.new(math.cos(angle) * radius, 30, math.sin(angle) * radius) * CFrame.Angles(math.rad(6), angle, math.rad(4)), "Glass", Color3.fromRGB(226, 240, 168), {
+			canCollide = false,
+			canQuery = false,
+			castShadow = false,
+		})
+		shaft.Transparency = 0.84
+	end
+end
+
+groundDetail.voltic = function(model, def, theme, origin, random)
+	groundPlate(model, def, theme, origin)
+	-- Black rock shelves over the basin floor.
+	for index = 1, 10 do
+		local angle = random() * math.pi * 2
+		local radius = 70 + random() * 260
+		local size = Vector3.new(12 + random() * 18, 3 + random() * 5, 8 + random() * 14)
+		seated(model, "BlackShelf", size, origin, math.cos(angle) * radius, math.sin(angle) * radius, "Basalt", Color3.fromRGB(48, 42, 44), angle + 0.3, {
+			canCollide = true,
+		})
+	end
+	-- Glowing lava cracks: thin Neon seams that follow the ground.
+	for index = 1, 26 do
+		local angle = random() * math.pi * 2
+		local radius = 50 + random() * 290
+		local crack = seated(model, "LavaCrack", Vector3.new(2 + random() * 8, 0.24, 0.6 + random() * 0.8), origin, math.cos(angle) * radius, math.sin(angle) * radius, "NeonAmber", glowOf(def), random() * math.pi, {
+			canCollide = false,
+			canQuery = false,
+			castShadow = false,
+		})
+		if crack then
+			crack.Transparency = 0.05
+		end
+	end
+	-- Metal pylons: a lattice mast with a warm lamp.
+	for index = 1, 6 do
+		local angle = index * 1.05
+		local radius = 120 + (index % 4) * 55
+		local x, z = math.cos(angle) * radius, math.sin(angle) * radius
+		seated(model, "PylonFoot", Vector3.new(5, 1.2, 5), origin, x, z, "MetalDark", Color3.fromRGB(54, 48, 50))
+		for leg = 1, 3 do
+			local legAngle = leg * 2.09
+			make(model, "PylonLeg", Vector3.new(0.7, 20, 0.7), origin * CFrame.new(x + math.cos(legAngle) * 1.6, 10, z + math.sin(legAngle) * 1.6) * CFrame.Angles(0, 0, math.rad(math.cos(legAngle) * 4)), "Metal", Color3.fromRGB(112, 104, 100), {
+				reflectance = 0.25,
+			})
+		end
+		make(model, "PylonRing", Vector3.new(4.4, 0.5, 4.4), origin * CFrame.new(x, 16, z), "MetalDark", Color3.fromRGB(70, 62, 62), {
+			canCollide = false,
+		})
+		make(model, "PylonLamp", Vector3.new(1.4, 1.4, 1.4), origin * CFrame.new(x, 20.6, z), "NeonAmber", glowOf(def), {
+			canCollide = false,
+		})
+	end
+	-- Vent steam: a low cone with a puff column.
+	for index = 1, 5 do
+		local angle = random() * math.pi * 2
+		local radius = 100 + random() * 220
+		local x, z = math.cos(angle) * radius, math.sin(angle) * radius
+		seated(model, "SteamVent", Vector3.new(6, 2, 6), origin, x, z, "Basalt", Color3.fromRGB(40, 34, 36))
+		for puff = 1, 4 do
+			local size = 8 - puff
+			local chunk = make(model, "SteamPuff", Vector3.new(size, size * 0.7, size), origin * CFrame.new(x, 4 + puff * 4, z) * CFrame.Angles(0, angle + puff, 0), "Glass", Color3.fromRGB(232, 228, 224), {
+				canCollide = false,
+				canQuery = false,
+				castShadow = false,
+			})
+			chunk.Transparency = 0.6 + puff * 0.06
+			chunk:SetAttribute("ArtFloating", true)
+		end
+	end
+end
+
+groundDetail.astral = function(model, def, theme, origin, random)
+	groundPlate(model, def, theme, origin)
+	-- Dark ground plates split by pale seams.
+	for index = 1, 9 do
+		local angle = random() * math.pi * 2
+		local radius = 80 + random() * 250
+		local size = Vector3.new(14 + random() * 16, 2.4 + random() * 3, 10 + random() * 14)
+		seated(model, "DarkPlate", size, origin, math.cos(angle) * radius, math.sin(angle) * radius, "StoneDark", theme.ridge.dark, angle, {
+			canCollide = true,
+		})
+	end
+	-- Floating stones: deliberate, and flagged so the art check allows them.
+	for index = 1, 16 do
+		local angle = random() * math.pi * 2
+		local radius = 60 + random() * 280
+		local size = 2 + random() * 4
+		local height = 7 + random() * 16
+		local stone = make(model, "FloatingStone", Vector3.new(size, size * (0.6 + random()), size), origin * CFrame.new(math.cos(angle) * radius, height, math.sin(angle) * radius) * CFrame.Angles(random(), angle, random()), "Rock", theme.ridge.color, {
+			canCollide = false,
+			canQuery = false,
+		})
+		stone:SetAttribute("ArtFloating", true)
+		local stoneGlow = make(model, "StoneGlow", Vector3.new(0.6, 0.6, 0.6), stone.CFrame * CFrame.new(0, -size * 0.6, 0), "NeonTeal", glowOf(def), {
+			canCollide = false,
+			canQuery = false,
+			castShadow = false,
+		})
+		stoneGlow:SetAttribute("ArtFloating", true)
+	end
+	-- Glowing crystal clusters: a base rock with three Neon blades.
+	for index = 1, 14 do
+		local angle = random() * math.pi * 2
+		local radius = 55 + random() * 285
+		local x, z = math.cos(angle) * radius, math.sin(angle) * radius
+		seated(model, "CrystalBase", Vector3.new(3.4, 1.2, 3.4), origin, x, z, "StoneDark", theme.ridge.dark)
+		for blade = 1, 3 do
+			local height = 2.6 + random() * 3.4
+			make(model, "CrystalBlade", Vector3.new(0.9, height, 0.9), origin * CFrame.new(x + math.cos(blade * 2.1) * 0.9, 1.2 + height * 0.5, z + math.sin(blade * 2.1) * 0.9) * CFrame.Angles(math.rad(random() * 16 - 8), blade * 2.1, math.rad(random() * 18 - 9)), "NeonTeal", glowOf(def), {
+				canCollide = false,
+			})
+		end
+	end
+	-- Star field: tiny Neon points high above the crater, flagged as floaters.
+	local stars = Instance.new("Part")
+	stars.Name = "StarField"
+	stars.Size = Vector3.new(0.3, 0.3, 0.3)
+	stars.CFrame = origin * CFrame.new(0, 180, 0)
+	stars.Color = Color3.fromRGB(240, 236, 255)
+	stars.Material = Enum.Material.Neon
+	stars.Anchored = true
+	stars.CanCollide = false
+	stars.CanQuery = false
+	stars.CastShadow = false
+	stars.Transparency = 1
+	stars.Parent = model
+	for index = 1, 36 do
+		local angle = random() * math.pi * 2
+		local radius = 120 + random() * 420
+		local star = Instance.new("Part")
+		star.Name = "Star"
+		star.Size = Vector3.new(1, 1, 1)
+		star.CFrame = origin * CFrame.new(math.cos(angle) * radius, 150 + random() * 90, math.sin(angle) * radius)
+		star.Color = Color3.fromRGB(238, 234, 255)
+		star.Material = Enum.Material.Neon
+		star.Anchored = true
+		star.CanCollide = false
+		star.CanQuery = false
+		star.CastShadow = false
+		star.Parent = model
+		star:SetAttribute("ArtFloating", true)
+	end
+end
+
+-- ===== Border ridge =======================================================
+local function buildRidge(model, def, theme, origin)
+	local half = def.size.X * 0.5 - 46
+	local segments = 44
+	local gate = def.gate or { x = 0, z = half }
+	for index = 0, segments - 1 do
+		local angle = (index / segments) * math.pi * 2
+		local x = math.cos(angle) * half
+		local z = math.sin(angle) * half
+		-- Leave the gate mouth open so the return gate reads from the region.
+		local gateGap = math.abs(x - gate.x) < 26 and z > half * 0.55
+		if not gateGap then
+			local height = 13 + ((index * 7) % 9)
+			local width = 26
+			seated(model, "RidgeRock", Vector3.new(width, height, 16), origin, x, z, theme.ridge.key, theme.ridge.color, -angle + math.pi * 0.5, {
+				canCollide = true,
+			})
+			local backHeight = height * 0.62
+			seated(model, "RidgeBack", Vector3.new(width * 0.9, backHeight, 12), origin, x + math.cos(angle) * 14, z + math.sin(angle) * 14, theme.ridge.key, theme.ridge.dark, -angle + math.pi * 0.5, {
+				canCollide = true,
+			})
+		end
+	end
+end
+
+-- ===== Route ==============================================================
+local function pathSlabs(model, def, theme, origin, fromX, fromZ, toX, toZ, name)
+	local dx, dz = toX - fromX, toZ - fromZ
+	local distance = math.sqrt(dx * dx + dz * dz)
+	if distance < 1 then
+		return
+	end
+	local yaw = math.atan2(dx, dz)
+	local step = 8
+	local count = math.floor(distance / step)
+	for index = 0, count do
+		local t = index / math.max(1, count)
+		local x = fromX + dx * t
+		local z = fromZ + dz * t
+		local slab = seated(model, name, Vector3.new(5.6, 0.34, 3.6), origin, x, z, theme.path.key, theme.path.color, yaw, {
+			canCollide = false,
+			castShadow = false,
+		})
+		if slab then
+			slab.CanQuery = false
+		end
+	end
+	-- Route posts: a short metal stake with a white top every 48 studs.
+	for index = 1, math.floor(distance / 48) do
+		local t = index / math.max(1, math.floor(distance / 48) + 1)
+		local x = fromX + dx * t + math.cos(yaw) * 4
+		local z = fromZ + dz * t - math.sin(yaw) * 4
+		seated(model, "RoutePost", Vector3.new(0.4, 3.2, 0.4), origin, x, z, "Metal", Color3.fromRGB(126, 132, 140))
+		make(model, "RouteCap", Vector3.new(0.8, 0.8, 0.8), origin * CFrame.new(x, 3.2, z), theme.path.key, Color3.fromRGB(246, 240, 224), {
+			canCollide = false,
+		})
+	end
+end
+
+local function buildRoutes(model, def, theme, origin)
+	local spawn = def.spawnLocal or { x = 0, z = 200 }
+	local gate = def.gate or { x = 0, z = 240 }
+	local landmarks = def.landmarks or {}
+	pathSlabs(model, def, theme, origin, spawn.x, spawn.z, gate.x, gate.z, "RouteSlab")
+	for _, landmark in ipairs(landmarks) do
+		pathSlabs(model, def, theme, origin, spawn.x, spawn.z, landmark.x, landmark.z, "RouteSlab")
+	end
+	-- Link the landmarks in order so the five of them form one loop.
+	for index = 1, #landmarks do
+		local a = landmarks[index]
+		local b = landmarks[index % #landmarks + 1]
+		pathSlabs(model, def, theme, origin, a.x, a.z, b.x, b.z, "LoopSlab")
+	end
+end
+
+-- ===== Spawn pad and return gate ==========================================
+local function buildSpawnPad(model, def, theme, origin)
+	local spawn = def.spawnLocal or { x = 0, z = 200 }
+	local base = origin * CFrame.new(spawn.x, 0, spawn.z)
+	local pad = BuildKit.cylinder(model, "SpawnPad", Vector3.new(1.2, 17, 17), base * CFrame.new(0, 0.6, 0) * CFrame.Angles(0, 0, math.rad(90)), "Metal", {
+		reflectance = 0.2,
+	})
+	pad.Color = def.palette.dark
+	local ring = make(model, "SpawnRing", Vector3.new(9, 0.5, 9), base * CFrame.new(0, 1.24, 0), theme.accent, def.palette.glow, {
+		canCollide = false,
+	})
+	ring.Shape = Enum.PartType.Cylinder
+	ring.CFrame = base * CFrame.new(0, 1.24, 0) * CFrame.Angles(0, 0, math.rad(90))
+	ring.Size = Vector3.new(0.5, 9, 9)
+	for corner = 1, 4 do
+		local angle = corner * 1.5708 + 0.7854
+		seated(model, "PadStone", Vector3.new(3, 2.4, 3), origin, spawn.x + math.cos(angle) * 7, spawn.z + math.sin(angle) * 7, theme.ridge.key, theme.ridge.dark, angle)
+	end
+	-- Signboard on two posts, facing the pad from the north.
+	local signX = spawn.x + 9
+	local signZ = spawn.z + 3
+	seated(model, "SignPostA", Vector3.new(0.5, 7, 0.5), origin, signX - 2.6, signZ, "MetalDark", Color3.fromRGB(64, 68, 74))
+	seated(model, "SignPostB", Vector3.new(0.5, 7, 0.5), origin, signX + 2.6, signZ, "MetalDark", Color3.fromRGB(64, 68, 74))
+	local board = make(model, "SpawnSign", Vector3.new(7.4, 4.4, 0.5), origin * CFrame.new(signX, 6.4, signZ) * CFrame.Angles(0, math.rad(180), 0), "WoodPlanks", def.palette.dark)
+	BuildKit.signFace(board, Enum.NormalId.Front, string.upper(def.name) .. "\nSPAWN", { color = def.palette.glow })
+	BuildKit.light(board, def.palette.glow, 0.8, 14, false)
+	label(model, origin, "SpawnLabel", spawn.x, 8.6, spawn.z - 1, string.upper(def.name), "SPAWN", "landmark", 20)
+	return pad
+end
+
+local function buildReturnGate(model, def, theme, origin)
+	local gate = def.gate or { x = 0, z = 240 }
+	local base = origin * CFrame.new(gate.x, 0, gate.z)
+	seated(model, "GateStep", Vector3.new(15, 1, 9), origin, gate.x, gate.z, theme.ridge.key, theme.ridge.dark)
+	seated(model, "GatePostA", Vector3.new(1.8, 13, 1.8), origin, gate.x - 6, gate.z, "Metal", Color3.fromRGB(126, 132, 140), 0, {
+		reflectance = 0.3,
+	})
+	seated(model, "GatePostB", Vector3.new(1.8, 13, 1.8), origin, gate.x + 6, gate.z, "Metal", Color3.fromRGB(126, 132, 140), 0, {
+		reflectance = 0.3,
+	})
+	make(model, "GateBrace", Vector3.new(15, 1, 1), base * CFrame.new(0, 13, 0), "MetalDark", Color3.fromRGB(74, 80, 88))
+	local beam = make(model, "GateBeam", Vector3.new(11, 1.4, 1.4), base * CFrame.new(0, 10.6, 0), theme.accent, def.palette.glow, {
+		canCollide = false,
+	})
+	BuildKit.light(beam, def.palette.glow, 1.4, 22, false)
+	local board = make(model, "GateSign", Vector3.new(9, 3.4, 0.4), base * CFrame.new(0, 15.4, 0) * CFrame.Angles(0, math.rad(180), 0), "WoodPlanks", def.palette.dark)
+	BuildKit.signFace(board, Enum.NormalId.Front, "RETURN TO OUTPOST", { color = def.palette.glow })
+	label(model, origin, "GateLabel", gate.x, 17.6, gate.z, "RETURN GATE", "TRAVEL", "landmark", 24)
+	return beam
+end
+
+-- ===== Landmarks and site groups ==========================================
+local function buildLandmarks(model, def, theme, origin, result)
+	for index, landmark in ipairs(def.landmarks or {}) do
+		local base = origin * CFrame.new(landmark.x, 0, landmark.z)
+		local gatePart = LandmarkKit.Build(model, def, landmark, base)
+		if landmark.kind == "maze" and gatePart then
+			result.shortcutGate = gatePart
+		end
+		local height = (landmark.kind == "maze") and 16 or math.min(18, 8 + (landmark.scale or 20) * 0.12)
+		label(model, origin, "LandmarkLabel" .. index, landmark.x, height, landmark.z, landmark.label or landmark.kind, "LANDMARK", "landmark", 22)
+	end
+end
+
+-- Twenty sites become five named groups. One sign per group, placed on the
+-- group's centre of mass, and every group sits near one of the landmarks.
+local function buildSiteGroups(model, def, theme, origin, sites)
+	if not sites or #sites == 0 then
+		return
+	end
+	local groups = {}
+	for _, landmark in ipairs(def.landmarks or {}) do
+		table.insert(groups, { landmark = landmark, sites = {} })
+	end
+	if #groups == 0 then
+		return
+	end
+	for _, site in ipairs(sites) do
+		local best, bestDistance = groups[1], math.huge
+		for _, group in ipairs(groups) do
+			local dx = site.x - group.landmark.x
+			local dz = site.z - group.landmark.z
+			local distance = dx * dx + dz * dz
+			if distance < bestDistance then
+				best, bestDistance = group, distance
+			end
+		end
+		table.insert(best.sites, site)
+	end
+	for index, group in ipairs(groups) do
+		if #group.sites > 0 then
+			local sumX, sumZ = 0, 0
+			for _, site in ipairs(group.sites) do
+				sumX = sumX + site.x
+				sumZ = sumZ + site.z
+			end
+			local x = sumX / #group.sites
+			local z = sumZ / #group.sites
+			-- Keep the group sign clear of the landmark's own label.
+			local dx = x - group.landmark.x
+			local dz = z - group.landmark.z
+			local distance = math.sqrt(dx * dx + dz * dz)
+			if distance < 18 then
+				if distance < 0.1 then
+					dx, dz, distance = 1, 0, 1
+				end
+				x = group.landmark.x + (dx / distance) * 18
+				z = group.landmark.z + (dz / distance) * 18
+			end
+			seated(model, "SiteGroupPost", Vector3.new(0.5, 8, 0.5), origin, x + 2.5, z, "MetalDark", Color3.fromRGB(66, 70, 76))
+			local board = make(model, "SiteGroupSign", Vector3.new(5.6, 2.6, 0.4), origin * CFrame.new(x + 2.5, 8.4, z) * CFrame.Angles(0, math.rad(-90), 0), "WoodPlanks", def.palette.dark)
+			BuildKit.signFace(board, Enum.NormalId.Front, tostring(#group.sites) .. " SITES", { color = def.palette.glow })
+			label(model, origin, "SitesLabel" .. index, x, 11.4, z, string.upper((group.landmark.label or "SITES")), tostring(#group.sites) .. " SITES", "landmark", 20)
+		end
+	end
+end
+
+-- ===== Ambient particles ==================================================
+local function ambient(model, def, origin)
+	local effects = {
+		desert = { name = "Dust", y = 4, rate = 6, color = Color3.fromRGB(226, 202, 154), lifetime = { 3, 6 }, size = { 2, 5 }, texture = "rbxasset://textures/particles/smoke_main.dds" },
+		frostline = { name = "Snow", y = 24, rate = 14, color = Color3.fromRGB(244, 250, 255), lifetime = { 4, 7 }, size = { 0.6, 1.4 }, texture = "rbxasset://textures/particles/sparkles_main.dds" },
+		overgrown = { name = "Pollen", y = 8, rate = 5, color = Color3.fromRGB(214, 236, 150), lifetime = { 4, 8 }, size = { 0.6, 1.2 }, texture = "rbxasset://textures/particles/sparkles_main.dds" },
+		voltic = { name = "Embers", y = 3, rate = 8, color = Color3.fromRGB(255, 176, 96), lifetime = { 2, 4 }, size = { 0.5, 1 }, texture = "rbxasset://textures/particles/sparkles_main.dds" },
+		astral = { name = "Motes", y = 10, rate = 6, color = Color3.fromRGB(190, 236, 236), lifetime = { 5, 9 }, size = { 0.5, 1.1 }, texture = "rbxasset://textures/particles/sparkles_main.dds" },
+	}
+	local spec = effects[def.id]
+	if not spec then
+		return
+	end
+	pcall(function()
+		local host = Instance.new("Part")
+		host.Name = "Ambient" .. spec.name
+		host.Size = Vector3.new(1, 1, 1)
+		host.Transparency = 1
+		host.Anchored = true
+		host.CanCollide = false
+		host.CanQuery = false
+		host.CastShadow = false
+		host.CFrame = origin * CFrame.new(0, spec.y, 0)
+		host.Parent = model
+		host:SetAttribute("ArtFloating", true)
+		local emitter = Instance.new("ParticleEmitter")
+		emitter.Name = spec.name
+		emitter.Texture = spec.texture
+		emitter.Rate = spec.rate
+		emitter.Lifetime = NumberRange.new(spec.lifetime[1], spec.lifetime[2])
+		emitter.Speed = NumberRange.new(0.4, 1.4)
+		emitter.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, spec.size[1]), NumberSequenceKeypoint.new(1, spec.size[2]) })
+		emitter.Color = ColorSequence.new(spec.color)
+		emitter.Transparency = NumberSequence.new(0.45)
+		emitter.LightEmission = 0.2
+		emitter.LightInfluence = 0
+		emitter.Parent = host
+	end)
+end
+
+-- ===== Entry point ========================================================
+function RegionArt.Build(model, def, sites)
+	local theme = THEMES[def.id]
+	if not theme then
+		return {}
+	end
+	local center = def.center or Vector3.new(0, 0, 0)
+	local origin = CFrame.new(center.X, center.Y, center.Z)
+	local random = randomFor(def)
+	local result = { labels = 0 }
+
+	groundDetail[def.id](model, def, theme, origin, random)
+	buildRidge(model, def, theme, origin)
+	buildRoutes(model, def, theme, origin)
+	buildSpawnPad(model, def, theme, origin)
+	result.gate = buildReturnGate(model, def, theme, origin)
+	buildLandmarks(model, def, theme, origin, result)
+	ambient(model, def, origin)
+	buildSiteGroups(model, def, theme, origin, sites)
+	return result
+end
+
+return RegionArt
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="98">
         <Properties>
           <string name="Name">RegionBuilder</string>
           <string name="Source"><![CDATA[--!nocheck
--- RegionBuilder: builds any region from its config entry using parts only.
--- Each region gets a ground plate, border posts, a spawn pad, a return gate,
--- its own landmark set and scattered props. Nothing is uploaded or meshed.
+-- RegionBuilder: builds a region from its config entry. The art pass lives in
+-- RegionArt and LandmarkKit; this file keeps the gameplay wiring: the travel
+-- prompt, the maze shortcut record, hazards and the discovery sites.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
 local Regions = require(ReplicatedStorage.Config.Regions)
 local WorldState = require(script.Parent.WorldState)
 local SiteBuilder = require(script.Parent.SiteBuilder)
+local RegionArt = require(script.Parent.RegionArt)
+local BuildKit = require(script.Parent.BuildKit)
 
 local RegionBuilder = {}
 local returnHandler = nil
-
-local function part(parent, name, size, cframe, color, material, collide)
-	local instance = Instance.new("Part")
-	instance.Name = name
-	instance.Size = size
-	instance.CFrame = cframe
-	instance.Color = color
-	instance.Material = material or Enum.Material.SmoothPlastic
-	instance.Anchored = true
-	instance.CanCollide = collide ~= false
-	instance.CanQuery = collide ~= false
-	instance.TopSurface = Enum.SurfaceType.Smooth
-	instance.BottomSurface = Enum.SurfaceType.Smooth
-	instance.Parent = parent
-	return instance
-end
-
-local function billboard(host, text, color, distance)
-	local gui = Instance.new("BillboardGui")
-	gui.Size = UDim2.fromOffset(260, 44)
-	gui.StudsOffset = Vector3.new(0, 6, 0)
-	gui.AlwaysOnTop = false
-	gui.MaxDistance = distance or 260
-	gui.Parent = host
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.fromScale(1, 1)
-	label.BackgroundTransparency = 1
-	label.Font = Enum.Font.Arcade
-	label.TextSize = 15
-	label.TextColor3 = color
-	label.TextStrokeTransparency = 0.45
-	label.Text = text
-	label.Parent = gui
-	return label
-end
 
 local function folder(name, parent)
 	local existing = parent and parent:FindFirstChild(name) or Workspace:FindFirstChild(name)
@@ -12908,247 +14484,29 @@ local function folder(name, parent)
 	return created
 end
 
-local function makeRandom(seed)
-	local state = (seed % 2147483647)
-	if state <= 0 then
-		state = state + 2147483646
-	end
-	return Random.new(state)
-end
-
--- Landmarks ----------------------------------------------------------------
-local landmarks = {}
-
-landmarks.dune = function(model, palette, landmark, base)
-	local width = landmark.scale * 0.9
-	for index = 1, 3 do
-		local size = Vector3.new(width - index * 8, 12 + index * 5, width * 0.7 - index * 6)
-		local mound = part(model, "Dune", size, base * CFrame.new(index * 6 - 8, size.Y * 0.25, index * 4 - 4), palette.base, Enum.Material.Sand, false)
-		mound.Shape = Enum.PartType.Ball
-	end
-	part(model, "DuneCrest", Vector3.new(width * 0.5, 2, 6), base * CFrame.new(0, 2.5, 0), palette.accent, Enum.Material.Sandstone, false)
-end
-
-landmarks.ruin = function(model, palette, landmark, base)
-	local width = landmark.scale
-	part(model, "RuinFloor", Vector3.new(width, 1, width), base * CFrame.new(0, 0.6, 0), palette.dark, Enum.Material.Slate)
-	for index = 1, 6 do
-		local angle = math.rad(index * 60)
-		local x = math.cos(angle) * width * 0.36
-		local z = math.sin(angle) * width * 0.36
-		local height = 6 + (index % 3) * 3
-		part(model, "Pillar", Vector3.new(2.2, height, 2.2), base * CFrame.new(x, height / 2 + 1, z), palette.accent, Enum.Material.Concrete)
-	end
-	part(model, "Lintel", Vector3.new(width * 0.7, 1.4, 2.4), base * CFrame.new(0, 10, 0), palette.dark, Enum.Material.Concrete, false)
-	part(model, "Altar", Vector3.new(4, 2, 4), base * CFrame.new(0, 2, 0), palette.glow, Enum.Material.Neon, false)
-end
-
-landmarks.wall = function(model, palette, landmark, base)
-	local width = landmark.scale * 1.6
-	for index = -1, 1 do
-		local height = 10 + (index + 1) * 3
-		part(model, "CanyonWall", Vector3.new(width / 3, height, 6), base * CFrame.new(index * (width / 3 + 2), height / 2, 0), palette.dark, Enum.Material.Sandstone)
-	end
-	part(model, "CanyonFloor", Vector3.new(width + 8, 0.6, 12), base * CFrame.new(0, 0.4, 0), palette.base, Enum.Material.Sand, false)
-end
-
-landmarks.tower = function(model, palette, landmark, base)
-	local height = 20 + landmark.scale
-	part(model, "TowerBase", Vector3.new(8, 2, 8), base * CFrame.new(0, 1, 0), palette.dark, Enum.Material.Metal)
-	part(model, "TowerLeg", Vector3.new(1.6, height, 1.6), base * CFrame.new(0, height / 2, 0), palette.accent, Enum.Material.Metal)
-	part(model, "TowerArm", Vector3.new(10, 1, 1), base * CFrame.new(0, height * 0.8, 0), palette.dark, Enum.Material.Metal, false)
-	part(model, "TowerLamp", Vector3.new(2.4, 2.4, 2.4), base * CFrame.new(0, height + 1, 0), palette.glow, Enum.Material.Neon, false)
-end
-
-landmarks.field = function(model, palette, landmark, base)
-	local random = makeRandom(landmark.x * 31 + landmark.z * 17 + 7)
-	for index = 1, 6 do
-		local angle = random:NextNumber() * math.pi * 2
-		local radius = random:NextNumber() * landmark.scale
-		local height = 3 + random:NextNumber() * 6
-		local spike = part(model, "FieldShard", Vector3.new(1.2, height, 1.2), base * CFrame.new(math.cos(angle) * radius, height / 2, math.sin(angle) * radius) * CFrame.Angles(0, angle, math.rad(8)), palette.glow, Enum.Material.Neon, false)
-		spike.CanCollide = false
-	end
-	part(model, "FieldRing", Vector3.new(landmark.scale * 2, 0.3, landmark.scale * 2), base * CFrame.new(0, 0.3, 0), palette.dark, Enum.Material.Slate, false)
-end
-
-landmarks.spire = function(model, palette, landmark, base)
-	for index = 1, 5 do
-		local angle = math.rad(index * 72)
-		local radius = 10 + (index % 3) * 8
-		local height = 14 + (index % 4) * 7
-		part(model, "IceSpire", Vector3.new(4 - index * 0.3, height, 4 - index * 0.3), base * CFrame.new(math.cos(angle) * radius, height / 2, math.sin(angle) * radius) * CFrame.Angles(0, angle, math.rad(6)), palette.base, Enum.Material.Ice)
-		part(model, "SpireTip", Vector3.new(1, 3, 1), base * CFrame.new(math.cos(angle) * radius, height + 1, math.sin(angle) * radius), palette.glow, Enum.Material.Neon, false)
-	end
-end
-
-landmarks.hut = function(model, palette, landmark, base)
-	local size = landmark.scale
-	part(model, "HutFloor", Vector3.new(size, 1, size), base * CFrame.new(0, 0.6, 0), palette.dark, Enum.Material.WoodPlanks)
-	part(model, "HutWallA", Vector3.new(size, 7, 1), base * CFrame.new(0, 4, size / 2), palette.accent, Enum.Material.WoodPlanks)
-	part(model, "HutWallB", Vector3.new(size, 7, 1), base * CFrame.new(0, 4, -size / 2), palette.accent, Enum.Material.WoodPlanks)
-	part(model, "HutWallC", Vector3.new(1, 7, size), base * CFrame.new(size / 2, 4, 0), palette.accent, Enum.Material.WoodPlanks)
-	part(model, "HutWallD", Vector3.new(1, 7, size * 0.4), base * CFrame.new(-size / 2, 4, size * 0.3), palette.accent, Enum.Material.WoodPlanks)
-	part(model, "HutRoof", Vector3.new(size + 2, 1, size + 2), base * CFrame.new(0, 8, 0), palette.dark, Enum.Material.Metal)
-	part(model, "HutLamp", Vector3.new(1.4, 1.4, 1.4), base * CFrame.new(0, 6.5, size / 2 + 0.8), palette.glow, Enum.Material.Neon, false)
-end
-
-landmarks.cave = function(model, palette, landmark, base)
-	local size = landmark.scale
-	part(model, "CaveMouth", Vector3.new(size, size * 0.8, 3), base * CFrame.new(0, size * 0.4, size * 0.5), palette.dark, Enum.Material.Rock, false)
-	part(model, "CavePillarA", Vector3.new(4, size, 4), base * CFrame.new(-size * 0.5, size * 0.5, size * 0.5), palette.base, Enum.Material.Rock)
-	part(model, "CavePillarB", Vector3.new(4, size, 4), base * CFrame.new(size * 0.5, size * 0.5, size * 0.5), palette.base, Enum.Material.Rock)
-	part(model, "CaveTop", Vector3.new(size + 6, 3, 5), base * CFrame.new(0, size, size * 0.5), palette.dark, Enum.Material.Rock)
-	part(model, "CaveGlow", Vector3.new(3, 3, 3), base * CFrame.new(0, 2, size * 0.2), palette.glow, Enum.Material.Neon, false)
-end
-
-landmarks.shrine = function(model, palette, landmark, base)
-	local size = landmark.scale
-	part(model, "ShrineBase", Vector3.new(size, 1.4, size), base * CFrame.new(0, 0.8, 0), palette.dark, Enum.Material.Slate)
-	for index = 1, 4 do
-		local x = (index % 2 == 0) and size * 0.34 or -size * 0.34
-		local z = (index < 3) and size * 0.34 or -size * 0.34
-		part(model, "ShrinePost", Vector3.new(1.6, size * 0.7, 1.6), base * CFrame.new(x, size * 0.35 + 1, z), palette.accent, Enum.Material.Concrete)
-	end
-	part(model, "ShrineRoof", Vector3.new(size * 0.9, 1, size * 0.9), base * CFrame.new(0, size * 0.7 + 1, 0), palette.dark, Enum.Material.Slate, false)
-	part(model, "ShrineLight", Vector3.new(2, 2, 2), base * CFrame.new(0, size * 0.4, 0), palette.glow, Enum.Material.Neon, false)
-end
-
-landmarks.temple = function(model, palette, landmark, base)
-	local size = landmark.scale
-	for step = 1, 3 do
-		local width = size + step * 8
-		part(model, "TempleStep", Vector3.new(width, 2, width), base * CFrame.new(0, step * 1, 0), palette.dark, Enum.Material.Slate)
-	end
-	for index = 1, 4 do
-		local x = (index % 2 == 0) and size * 0.4 or -size * 0.4
-		local z = (index < 3) and size * 0.4 or -size * 0.4
-		part(model, "TemplePillar", Vector3.new(3, 16, 3), base * CFrame.new(x, 10, z), palette.accent, Enum.Material.Concrete)
-	end
-	part(model, "TempleLintel", Vector3.new(size * 1.1, 2, 3), base * CFrame.new(0, 19, -size * 0.4), palette.dark, Enum.Material.Concrete, false)
-	part(model, "TempleDoor", Vector3.new(6, 10, 1), base * CFrame.new(0, 7, -size * 0.4), palette.dark, Enum.Material.Slate, false)
-	part(model, "TempleGlow", Vector3.new(3, 1, 3), base * CFrame.new(0, 6, -size * 0.4 - 0.8), palette.glow, Enum.Material.Neon, false)
-end
-
-landmarks.arch = function(model, palette, landmark, base)
-	local size = landmark.scale
-	part(model, "ArchLegA", Vector3.new(3, size, 3), base * CFrame.new(-size * 0.5, size / 2, 0), palette.accent, Enum.Material.Concrete)
-	part(model, "ArchLegB", Vector3.new(3, size, 3), base * CFrame.new(size * 0.5, size / 2, 0), palette.accent, Enum.Material.Concrete)
-	part(model, "ArchBeam", Vector3.new(size + 6, 3, 4), base * CFrame.new(0, size, 0), palette.dark, Enum.Material.Concrete, false)
-	part(model, "ArchVine", Vector3.new(1, size * 0.7, 1), base * CFrame.new(-size * 0.3, size * 0.5, 1.4), palette.glow, Enum.Material.Grass, false)
-end
-
-landmarks.columns = function(model, palette, landmark, base)
-	for index = 1, 6 do
-		local angle = math.rad(index * 60)
-		local height = 8 + (index % 4) * 6
-		local column = part(model, "BasaltColumn", Vector3.new(4, height, 4), base * CFrame.new(math.cos(angle) * 14, height / 2, math.sin(angle) * 14), palette.dark, Enum.Material.Basalt)
-		column.CanCollide = true
-		part(model, "ColumnCap", Vector3.new(4.6, 0.6, 4.6), base * CFrame.new(math.cos(angle) * 14, height + 0.3, math.sin(angle) * 14), palette.accent, Enum.Material.Basalt, false)
-	end
-	part(model, "ColumnVent", Vector3.new(6, 1, 6), base * CFrame.new(0, 0.6, 0), palette.glow, Enum.Material.Neon, false)
-end
-
-landmarks.vent = function(model, palette, landmark, base)
-	local size = landmark.scale
-	part(model, "VentCone", Vector3.new(size * 0.8, size * 0.8, size * 0.8), base * CFrame.new(0, size * 0.2, 0), palette.dark, Enum.Material.Rock)
-	part(model, "VentMouth", Vector3.new(size * 0.3, 2, size * 0.3), base * CFrame.new(0, size * 0.5, 0), palette.glow, Enum.Material.Neon, false)
-	for index = 1, 4 do
-		local height = size * 0.5 + index * 4
-		local puff = part(model, "VentSmoke", Vector3.new(6 - index * 0.6, 3, 6 - index * 0.6), base * CFrame.new(index * 2, height, 0), palette.base, Enum.Material.Glass, false)
-		puff.Transparency = 0.45 + index * 0.08
-	end
-end
-
-landmarks.crater = function(model, palette, landmark, base)
-	local radius = landmark.scale
-	for index = 1, 12 do
-		local angle = math.rad(index * 30)
-		part(model, "CraterRim", Vector3.new(radius * 0.4, 8, radius * 0.2), base * CFrame.new(math.cos(angle) * radius, 3, math.sin(angle) * radius) * CFrame.Angles(0, angle, 0), palette.dark, Enum.Material.Rock, false)
-	end
-	local glow = part(model, "CraterGlow", Vector3.new(radius * 1.1, 1, radius * 1.1), base * CFrame.new(0, 0.6, 0), palette.glow, Enum.Material.Neon, false)
-	glow.Transparency = 0.35
-end
-
-landmarks.bowl = function(model, palette, landmark, base)
-	local radius = landmark.scale
-	part(model, "BowlFloor", Vector3.new(radius * 1.8, 1, radius * 1.8), base * CFrame.new(0, 0.4, 0), palette.dark, Enum.Material.Slate, false)
-	for index = 1, 10 do
-		local angle = math.rad(index * 36)
-		part(model, "BowlRim", Vector3.new(radius * 0.35, 4, 2.4), base * CFrame.new(math.cos(angle) * radius, 2, math.sin(angle) * radius) * CFrame.Angles(0, angle, 0), palette.accent, Enum.Material.Slate, false)
-	end
-	part(model, "BowlGlow", Vector3.new(8, 0.6, 8), base * CFrame.new(0, 1, 0), palette.glow, Enum.Material.Neon, false)
-end
-
-landmarks.beacon = function(model, palette, landmark, base)
-	local height = landmark.scale
-	part(model, "BeaconFoot", Vector3.new(10, 2, 10), base * CFrame.new(0, 1, 0), palette.dark, Enum.Material.Metal)
-	part(model, "BeaconMast", Vector3.new(2.4, height, 2.4), base * CFrame.new(0, height / 2, 0) * CFrame.Angles(0, 0, math.rad(8)), palette.accent, Enum.Material.Metal)
-	part(model, "BeaconLens", Vector3.new(4, 4, 4), base * CFrame.new(1.4, height, 0), palette.glow, Enum.Material.Neon, false)
-	part(model, "BeaconArm", Vector3.new(12, 0.8, 0.8), base * CFrame.new(3, height * 0.7, 0) * CFrame.Angles(0, 0, math.rad(-12)), palette.dark, Enum.Material.Metal, false)
-end
-
-landmarks.stack = function(model, palette, landmark, base)
-	local size = landmark.scale
-	part(model, "StackHall", Vector3.new(size, 10, size * 0.7), base * CFrame.new(0, 5, 0), palette.dark, Enum.Material.Metal)
-	part(model, "StackChimney", Vector3.new(6, size, 6), base * CFrame.new(size * 0.3, size * 0.5, size * 0.2), palette.accent, Enum.Material.Metal)
-	part(model, "StackPipe", Vector3.new(size * 0.8, 2, 2), base * CFrame.new(-size * 0.3, 8, size * 0.3), palette.accent, Enum.Material.Metal, false)
-	part(model, "StackLamp", Vector3.new(2, 2, 2), base * CFrame.new(-size * 0.3, 11, size * 0.2), palette.glow, Enum.Material.Neon, false)
-	part(model, "StackVent", Vector3.new(4, 0.4, 4), base * CFrame.new(size * 0.3, size + 1, size * 0.2), palette.glow, Enum.Material.Neon, false)
-end
-
--- Overgrown maze: three rings with gaps, one gate that opens later.
-local function buildMaze(model, palette, landmark, base)
-	local random = makeRandom(90210)
-	for ring, half in ipairs({ 40, 70, 100 }) do
-		local thickness = 3
-		local height = 11
-		local gap = 16
-		for _, side in ipairs({ "north", "south", "east", "west" }) do
-			local gapSide = (ring + #side) % 2 == 0
-			for segment = 1, 2 do
-				local length = (half * 2) / 2 - gap / 2
-				local offset = (segment == 1) and -(gap / 2 + length / 2) or (gap / 2 + length / 2)
-				local cframe
-				if side == "north" or side == "south" then
-					local z = (side == "north") and half or -half
-					cframe = base * CFrame.new(gapSide and offset or offset * 0.6, height / 2, z)
-					part(model, "MazeWall", Vector3.new(length, height, thickness), cframe, palette.dark, Enum.Material.Slate)
-				else
-					local x = (side == "east") and half or -half
-					cframe = base * CFrame.new(x, height / 2, gapSide and offset or offset * 0.6)
-					part(model, "MazeWall", Vector3.new(thickness, height, length), cframe, palette.dark, Enum.Material.Slate)
-				end
-			end
+local function localSites(regionId, def)
+	local center = def.center or Vector3.new(0, 0, 0)
+	local out = {}
+	for _, site in ipairs(WorldState.listByRegion[regionId] or {}) do
+		if site.planX and site.planZ then
+			table.insert(out, { x = site.planX, z = site.planZ, id = site.id, type = site.type })
+		else
+			table.insert(out, { x = site.position.X - center.X, z = site.position.Z - center.Z, id = site.id, type = site.type })
 		end
 	end
-	part(model, "MazePlinth", Vector3.new(14, 3, 14), base * CFrame.new(0, 1.5, 0), palette.accent, Enum.Material.Slate)
-	part(model, "MazeCore", Vector3.new(4, 5, 4), base * CFrame.new(0, 5.5, 0), palette.glow, Enum.Material.Neon, false)
-
-	-- The shortcut gate fills the south gap of the outer ring.
-	local spot = landmark.shortcut or { x = 0, z = 100 }
-	local gate = part(model, "ShortcutGate", Vector3.new(16, 11, 3), base * CFrame.new(spot.x, 5.5, spot.z), palette.glow, Enum.Material.ForceField)
-	gate.CanCollide = true
-	local label = billboard(gate, "VINE GATE · CLOSED", palette.glow, 180)
-	label.TextSize = 12
-	return gate
+	return out
 end
 
 function RegionBuilder.SetReturnHandler(handler)
 	returnHandler = handler
 end
 
-local function buildGate(model, def, palette)
-	local gate = Regions.gateWorld(def)
-	if not gate then
+-- A hanging lamp over the travel beam: the prompt is the only interactive
+-- thing here, so it sits on a part the player can see.
+local function attachPrompt(beam, def)
+	if not beam then
 		return
 	end
-	local base = CFrame.new(gate)
-	part(model, "GatePad", Vector3.new(16, 1, 16), base * CFrame.new(0, 0.5, 0), palette.dark, Enum.Material.Metal)
-	part(model, "GatePostA", Vector3.new(1.6, 12, 1.6), base * CFrame.new(-6, 6, 0), palette.accent, Enum.Material.Metal)
-	part(model, "GatePostB", Vector3.new(1.6, 12, 1.6), base * CFrame.new(6, 6, 0), palette.accent, Enum.Material.Metal)
-	local beam = part(model, "GateBeam", Vector3.new(14, 1.6, 1.6), base * CFrame.new(0, 12, 0), palette.glow, Enum.Material.Neon, false)
-	billboard(beam, string.upper(def.name) .. "\nRETURN TO OUTPOST", palette.glow, 300).TextSize = 13
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.ActionText = "Travel"
 	prompt.ObjectText = "Return to Outpost"
@@ -13163,69 +14521,31 @@ local function buildGate(model, def, palette)
 	end)
 end
 
-local function buildSpawn(model, def, palette)
-	local spawn = Regions.spawnWorld(def)
-	local base = CFrame.new(spawn)
-	local pad = part(model, "SpawnPad", Vector3.new(14, 1, 14), base * CFrame.new(0, 0.4, 0), palette.accent, Enum.Material.Metal)
-	pad.Shape = Enum.PartType.Cylinder
-	pad.CFrame = base * CFrame.new(0, 0.4, 0) * CFrame.Angles(0, 0, math.rad(90))
-	pad.Size = Vector3.new(1, 14, 14)
-	part(model, "SpawnRing", Vector3.new(6, 0.4, 6), base * CFrame.new(0, 0.9, 0), palette.glow, Enum.Material.Neon, false)
-	billboard(pad, string.upper(def.name) .. " · SPAWN", palette.glow, 220).TextSize = 12
-end
-
 local function buildHazard(model, def, palette)
 	if def.id == "voltic" then
 		for _, circle in ipairs(def.blocked or {}) do
-			local pool = part(model, "HeatPool", Vector3.new(circle.radius * 2, 0.6, circle.radius * 2), CFrame.new(def.center.X + circle.x, 0.3, def.center.Z + circle.z), palette.glow, Enum.Material.Neon, false)
+			local pool = BuildKit.part(model, "HeatPool", Vector3.new(circle.radius * 2, 0.6, circle.radius * 2), CFrame.new(def.center.X + circle.x, 0.3, def.center.Z + circle.z), "NeonAmber", {
+				canCollide = false,
+			})
+			pool.Color = palette.glow
 			pool.Transparency = 0.2
-			billboard(pool, "HEAT · COOLANT DRAIN", palette.glow, 160).TextSize = 11
+			local post = BuildKit.part(model, "HeatSignPost", Vector3.new(0.5, 7, 0.5), CFrame.new(def.center.X + circle.x + 3, 3.5, def.center.Z + circle.z), "MetalDark", {})
+			local board = BuildKit.part(model, "HeatSign", Vector3.new(5.6, 2.2, 0.4), CFrame.new(def.center.X + circle.x + 3, 7.4, def.center.Z + circle.z) * CFrame.Angles(0, math.rad(-90), 0), "WoodPlanks", {})
+			BuildKit.signFace(board, Enum.NormalId.Front, "HEAT · COOLANT DRAIN", { color = palette.glow })
+			post.Name = "HeatSignPost"
 		end
 	elseif def.lowGravity then
 		local zone = def.lowGravity
-		local disc = part(model, "LowGravityPad", Vector3.new(zone.radius * 2, 0.4, zone.radius * 2), CFrame.new(def.center.X + zone.x, 0.4, def.center.Z + zone.z), palette.accent, Enum.Material.ForceField, false)
+		local disc = BuildKit.part(model, "LowGravityPad", Vector3.new(zone.radius * 2, 0.4, zone.radius * 2), CFrame.new(def.center.X + zone.x, 0.4, def.center.Z + zone.z), "Crystal", {
+			canCollide = false,
+		})
 		disc.Transparency = 0.55
-		billboard(disc, "LOW GRAVITY ZONE", palette.glow, 200).TextSize = 12
+		local post = BuildKit.part(model, "GravitySignPost", Vector3.new(0.5, 7, 0.5), CFrame.new(def.center.X + zone.x + 8, 3.5, def.center.Z + zone.z), "MetalDark", {})
+		local board = BuildKit.part(model, "GravitySign", Vector3.new(6.4, 2.4, 0.4), CFrame.new(def.center.X + zone.x + 8, 7.6, def.center.Z + zone.z) * CFrame.Angles(0, math.rad(-90), 0), "WoodPlanks", {})
+		BuildKit.signFace(board, Enum.NormalId.Front, "LOW GRAVITY ZONE", { color = palette.glow })
+		post.Name = "GravitySignPost"
 	end
 end
-
-local function scatterProps(model, def, palette)
-	local random = makeRandom(def.center.X + def.center.Z + 1777)
-	for index = 1, 26 do
-		local angle = random:NextNumber() * math.pi * 2
-		local radius = 90 + random:NextNumber() * 260
-		local x = math.cos(angle) * radius
-		local z = math.sin(angle) * radius
-		local size = 1.6 + random:NextNumber() * 3.4
-		local height = size * (1 + random:NextNumber() * 2)
-		local color = palette.dark
-		local material = Enum.Material.Rock
-		if def.id == "overgrown" then
-			color = palette.base
-			material = Enum.Material.Grass
-		elseif def.hazard == "gravity" then
-			color = palette.accent
-			material = Enum.Material.Neon
-		elseif def.hazard == "heat" then
-			material = Enum.Material.Basalt
-		elseif def.hazard == "cold" then
-			material = Enum.Material.Ice
-		end
-		local prop = part(model, "Prop", Vector3.new(size, height, size), CFrame.new(def.center.X + x, height / 2, def.center.Z + z) * CFrame.Angles(0, angle, math.rad(random:NextNumber() * 12 - 6)), color, material, false)
-		prop.CanCollide = def.id ~= "astral"
-		if def.id == "overgrown" then
-			part(model, "PropTrunk", Vector3.new(size * 0.4, height * 0.8, size * 0.4), CFrame.new(def.center.X + x, height * 0.4, def.center.Z + z), palette.dark, Enum.Material.Wood, false)
-		end
-	end
-end
-
-local terrain = {
-	desert = Enum.Material.Sand,
-	frostline = Enum.Material.Snow,
-	overgrown = Enum.Material.Grass,
-	voltic = Enum.Material.Basalt,
-	astral = Enum.Material.Slate,
-}
 
 function RegionBuilder.Build(regionId)
 	local def = Regions.get(regionId)
@@ -13241,41 +14561,14 @@ function RegionBuilder.Build(regionId)
 	model.Name = def.name
 	model.Parent = regionsFolder
 
-	local center = def.center
-	part(model, "Ground", Vector3.new(def.size.X, 4, def.size.Z), CFrame.new(center.X, -2, center.Z), def.ground.color, terrain[regionId] or Enum.Material.Ground)
-	local half = def.size.X * 0.5
-	for post = 0, 7 do
-		local angle = math.rad(post * 45)
-		local x = center.X + math.cos(angle) * (half - 14)
-		local z = center.Z + math.sin(angle) * (half - 14)
-		part(model, "BorderPost", Vector3.new(1.2, 22, 1.2), CFrame.new(x, 11, z), def.palette.dark, Enum.Material.Metal, false)
-		part(model, "BorderLamp", Vector3.new(2, 2, 2), CFrame.new(x, 22, z), def.palette.accent, Enum.Material.Neon, false)
+	local art = RegionArt.Build(model, def, localSites(regionId, def)) or {}
+	attachPrompt(art.gate, def)
+	if def.shortcut and art.shortcutGate then
+		WorldState.shortcutParts[regionId] = { part = art.shortcutGate, open = false }
 	end
-
-	buildSpawn(model, def, def.palette)
-	buildGate(model, def, def.palette)
 	buildHazard(model, def, def.palette)
 
-	for _, landmark in ipairs(def.landmarks or {}) do
-		local base = CFrame.new(center.X + landmark.x, 0, center.Z + landmark.z)
-		if landmark.kind == "maze" then
-			landmark.shortcut = def.shortcut
-		end
-		local builder = landmarks[landmark.kind]
-		if builder then
-			local gatePart = builder(model, def.palette, landmark, base)
-			if landmark.kind == "maze" and gatePart then
-				WorldState.shortcutParts[regionId] = { part = gatePart, open = false }
-			end
-		end
-		local sign = part(model, "LandmarkSign", Vector3.new(1, 5, 8), base * CFrame.new(0, 3, 6), def.palette.dark, Enum.Material.Metal, false)
-		local label = billboard(sign, string.upper(landmark.label or landmark.kind), def.palette.glow, 230)
-		label.TextSize = 12
-	end
-
-	scatterProps(model, def, def.palette)
-
-	-- Discovery sites for this region.
+	-- Discovery sites for this region. Each type has its own diggable prop.
 	local siteFolder = folder("DiscoverySites", Workspace)
 	for _, site in ipairs(WorldState.listByRegion[regionId] or {}) do
 		site.model = SiteBuilder.Build(site, siteFolder)
@@ -13296,8 +14589,8 @@ function RegionBuilder.OpenShortcut(regionId)
 	record.open = true
 	record.part.CanCollide = false
 	record.part.Transparency = 0.85
-	local tag = record.part:FindFirstChildWhichIsA("BillboardGui")
-	local label = tag and tag:FindFirstChildWhichIsA("TextLabel")
+	local face = record.part:FindFirstChild("SignFace")
+	local label = face and face:FindFirstChild("Text")
 	if label then
 		label.Text = "VINE GATE · OPEN"
 	end
@@ -13315,7 +14608,7 @@ return RegionBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="96">
+      <Item class="ModuleScript" referent="99">
         <Properties>
           <string name="Name">SiteBuilder</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -13462,7 +14755,7 @@ return SiteBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="97">
+      <Item class="ModuleScript" referent="100">
         <Properties>
           <string name="Name">StationKit</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -13838,7 +15131,7 @@ return StationKit
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="98">
+      <Item class="ModuleScript" referent="101">
         <Properties>
           <string name="Name">TerrainBuilder</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -14113,7 +15406,7 @@ return TerrainBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="99">
+      <Item class="ModuleScript" referent="102">
         <Properties>
           <string name="Name">TravelHub</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -14239,7 +15532,7 @@ return TravelHub
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="100">
+      <Item class="ModuleScript" referent="103">
         <Properties>
           <string name="Name">WorldPalette</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -14270,6 +15563,10 @@ WorldPalette.WarmWhite = Color3.fromRGB(255, 236, 208)
 WorldPalette.Glass = Color3.fromRGB(186, 214, 216)
 WorldPalette.Cloth = Color3.fromRGB(150, 138, 116)
 WorldPalette.Timber = Color3.fromRGB(108, 78, 52)
+WorldPalette.Snow = Color3.fromRGB(232, 240, 248)
+WorldPalette.Ice = Color3.fromRGB(186, 214, 232)
+WorldPalette.Basalt = Color3.fromRGB(58, 54, 56)
+WorldPalette.Concrete = Color3.fromRGB(150, 148, 142)
 
 -- The material table. Builders pass one of these keys so a "Metal" part is
 -- always the same material and colour.
@@ -14297,6 +15594,11 @@ WorldPalette.Materials = {
 	NeonTeal = { Material = Enum.Material.Neon, Color = WorldPalette.Teal },
 	Cloth = { Material = Enum.Material.Fabric, Color = WorldPalette.Cloth },
 	Crystal = { Material = Enum.Material.Glass, Color = WorldPalette.Teal },
+	Sand = { Material = Enum.Material.Sand, Color = WorldPalette.Sand },
+	Snow = { Material = Enum.Material.Snow, Color = WorldPalette.Snow },
+	Ice = { Material = Enum.Material.Ice, Color = WorldPalette.Ice },
+	Basalt = { Material = Enum.Material.Basalt, Color = WorldPalette.Basalt },
+	Concrete = { Material = Enum.Material.Concrete, Color = WorldPalette.Concrete },
 }
 
 function WorldPalette.get(key)
@@ -14307,7 +15609,7 @@ return WorldPalette
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="101">
+      <Item class="ModuleScript" referent="104">
         <Properties>
           <string name="Name">WorldState</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -14523,11 +15825,11 @@ return WorldState
       </Item>
     </Item>
   </Item>
-  <Item class="StarterGui" referent="102">
+  <Item class="StarterGui" referent="105">
     <Properties>
       <string name="Name">StarterGui</string>
     </Properties>
-    <Item class="ScreenGui" referent="103">
+    <Item class="ScreenGui" referent="106">
       <Properties>
         <string name="Name">CatalogueUI</string>
         <int name="DisplayOrder">10</int>
@@ -14536,7 +15838,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="104">
+    <Item class="ScreenGui" referent="107">
       <Properties>
         <string name="Name">ContractUI</string>
         <int name="DisplayOrder">10</int>
@@ -14545,7 +15847,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="105">
+    <Item class="ScreenGui" referent="108">
       <Properties>
         <string name="Name">EquipmentUI</string>
         <int name="DisplayOrder">10</int>
@@ -14554,7 +15856,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="106">
+    <Item class="ScreenGui" referent="109">
       <Properties>
         <string name="Name">ExtractionUI</string>
         <int name="DisplayOrder">20</int>
@@ -14563,7 +15865,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="107">
+    <Item class="ScreenGui" referent="110">
       <Properties>
         <string name="Name">MainHUD</string>
         <int name="DisplayOrder">5</int>
@@ -14572,7 +15874,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="108">
+    <Item class="ScreenGui" referent="111">
       <Properties>
         <string name="Name">MapUI</string>
         <int name="DisplayOrder">10</int>
@@ -14581,7 +15883,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="109">
+    <Item class="ScreenGui" referent="112">
       <Properties>
         <string name="Name">OutpostUI</string>
         <int name="DisplayOrder">10</int>
@@ -14590,7 +15892,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="110">
+    <Item class="ScreenGui" referent="113">
       <Properties>
         <string name="Name">ProfileUI</string>
         <int name="DisplayOrder">10</int>
@@ -14599,7 +15901,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="111">
+    <Item class="ScreenGui" referent="114">
       <Properties>
         <string name="Name">ResearchUI</string>
         <int name="DisplayOrder">10</int>
@@ -14608,7 +15910,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="112">
+    <Item class="ScreenGui" referent="115">
       <Properties>
         <string name="Name">ScannerUI</string>
         <int name="DisplayOrder">6</int>
@@ -14617,7 +15919,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="113">
+    <Item class="ScreenGui" referent="116">
       <Properties>
         <string name="Name">SettingsUI</string>
         <int name="DisplayOrder">10</int>
@@ -14627,18 +15929,18 @@ return WorldState
       </Properties>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="114">
+  <Item class="StarterPlayer" referent="117">
     <Properties>
       <string name="Name">StarterPlayer</string>
       <float name="CameraMaxZoomDistance">60</float>
       <float name="CameraMinZoomDistance">6</float>
       <bool name="EnableMouseLockOption">false</bool>
     </Properties>
-    <Item class="StarterPlayerScripts" referent="115">
+    <Item class="StarterPlayerScripts" referent="118">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="LocalScript" referent="116">
+      <Item class="LocalScript" referent="119">
         <Properties>
           <string name="Name">ClientMain</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -14661,7 +15963,7 @@ App.start()
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="117">
+  <Item class="Workspace" referent="120">
     <Properties>
       <string name="Name">Workspace</string>
       <float name="Gravity">196.2</float>
@@ -14670,36 +15972,36 @@ App.start()
       <int name="StreamingMinRadius">512</int>
       <int name="StreamingTargetRadius">1024</int>
     </Properties>
-    <Item class="Folder" referent="118">
+    <Item class="Folder" referent="121">
       <Properties>
         <string name="Name">DiscoverySites</string>
       </Properties>
     </Item>
-    <Item class="Folder" referent="119">
+    <Item class="Folder" referent="122">
       <Properties>
         <string name="Name">EventLocations</string>
       </Properties>
     </Item>
-    <Item class="Folder" referent="120">
+    <Item class="Folder" referent="123">
       <Properties>
         <string name="Name">NPCs</string>
       </Properties>
     </Item>
-    <Item class="Folder" referent="121">
+    <Item class="Folder" referent="124">
       <Properties>
         <string name="Name">OutpostTemplates</string>
       </Properties>
     </Item>
-    <Item class="Folder" referent="122">
+    <Item class="Folder" referent="125">
       <Properties>
         <string name="Name">Regions</string>
       </Properties>
     </Item>
-    <Item class="Terrain" referent="123">
+    <Item class="Terrain" referent="126">
       <Properties>
         <string name="Name">Terrain</string>
       </Properties>
-      <Item class="Clouds" referent="124">
+      <Item class="Clouds" referent="127">
         <Properties>
           <string name="Name">Clouds</string>
           <Color3 name="Color">

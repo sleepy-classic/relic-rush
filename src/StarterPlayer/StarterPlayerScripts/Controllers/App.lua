@@ -191,6 +191,7 @@ function App.start()
 	local CameraIntro = require(script.Parent.CameraIntro)
 	local Audio = require(script.Parent.Audio)
 	local TextScale = require(script.Parent.TextScale)
+	local Atmosphere = require(script.Parent.Atmosphere)
 
 	-- The cover goes up first, so the empty sky is never visible.
 	Loading.init(App)
@@ -204,6 +205,7 @@ function App.start()
 	Audio.init(App)
 	TutorialGuide.init(App)
 	CameraIntro.init(App)
+	Atmosphere.init(App)
 
 	App.onState(function(state)
 		local scale = state.settings and state.settings.textScale

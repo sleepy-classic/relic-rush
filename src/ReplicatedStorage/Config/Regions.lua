@@ -40,6 +40,26 @@ Regions.defs = {
 			creek = { id = "creek", name = "Creek Dig", blurb = "Wet banks and older ruins. Tutorial unlock.", center = Vector3.new(150, 0, 150), radius = 175, lockedByDefault = true },
 		},
 		unlock = nil,
+		-- Base mood: the values the place was built with. Atmosphere.lua
+		-- snapshots them on join, so returning here restores exactly this.
+		mood = {
+			fogStart = 0,
+			fogEnd = 100000,
+			fogColor = Color3.fromRGB(192, 200, 208),
+			density = 0.3,
+			haze = 1.5,
+			color = Color3.fromRGB(224, 217, 201),
+			decay = Color3.fromRGB(107, 102, 92),
+			glare = 0.1,
+			tint = Color3.fromRGB(255, 252, 242),
+		},
+		sky = {
+			clockTime = 15,
+			brightness = 2,
+			ambient = Color3.fromRGB(51, 56, 61),
+			outdoorAmbient = Color3.fromRGB(117, 128, 138),
+			exposure = 0.2,
+		},
 	},
 	desert = {
 		id = "desert",
@@ -75,6 +95,25 @@ Regions.defs = {
 		gate = { x = 0, z = 240 },
 		hazard = "sandstorm",
 		unlock = { cash = 3500, equipment = "reinforced_storage", research = "region_dustfall" },
+		-- Warm dust hanging in the air; the sun is low and wide.
+		mood = {
+			fogStart = 80,
+			fogEnd = 620,
+			fogColor = Color3.fromRGB(219, 199, 158),
+			density = 0.42,
+			haze = 2.4,
+			color = Color3.fromRGB(219, 199, 158),
+			decay = Color3.fromRGB(128, 107, 77),
+			glare = 0.12,
+			tint = Color3.fromRGB(255, 246, 228),
+		},
+		sky = {
+			clockTime = 14,
+			brightness = 2.1,
+			ambient = Color3.fromRGB(66, 61, 51),
+			outdoorAmbient = Color3.fromRGB(140, 128, 107),
+			exposure = 0.25,
+		},
 	},
 	frostline = {
 		id = "frostline",
@@ -111,6 +150,25 @@ Regions.defs = {
 		gate = { x = 0, z = 240 },
 		hazard = "cold",
 		unlock = { cash = 12000, equipment = "portable_generator", research = "region_frostline" },
+		-- Cold blue fog and a pale, high sun.
+		mood = {
+			fogStart = 60,
+			fogEnd = 520,
+			fogColor = Color3.fromRGB(184, 209, 235),
+			density = 0.38,
+			haze = 2.0,
+			color = Color3.fromRGB(184, 209, 235),
+			decay = Color3.fromRGB(77, 92, 115),
+			glare = 0.08,
+			tint = Color3.fromRGB(235, 247, 255),
+		},
+		sky = {
+			clockTime = 11,
+			brightness = 1.9,
+			ambient = Color3.fromRGB(51, 58, 66),
+			outdoorAmbient = Color3.fromRGB(128, 140, 150),
+			exposure = 0.15,
+		},
 	},
 	overgrown = {
 		id = "overgrown",
@@ -147,6 +205,25 @@ Regions.defs = {
 		shortcut = { x = 0, z = 100, label = "Vine Gate", discoveriesNeeded = 2 },
 		hazard = "maze",
 		unlock = { cash = 35000, equipment = "recovery_cart", research = "region_overgrown" },
+		-- Green haze under a canopy.
+		mood = {
+			fogStart = 70,
+			fogEnd = 560,
+			fogColor = Color3.fromRGB(168, 199, 153),
+			density = 0.44,
+			haze = 2.2,
+			color = Color3.fromRGB(168, 199, 153),
+			decay = Color3.fromRGB(66, 102, 61),
+			glare = 0.1,
+			tint = Color3.fromRGB(242, 255, 235),
+		},
+		sky = {
+			clockTime = 13,
+			brightness = 1.8,
+			ambient = Color3.fromRGB(46, 56, 44),
+			outdoorAmbient = Color3.fromRGB(120, 136, 112),
+			exposure = 0.2,
+		},
 	},
 	voltic = {
 		id = "voltic",
@@ -187,6 +264,25 @@ Regions.defs = {
 		gate = { x = 0, z = 250 },
 		hazard = "heat",
 		unlock = { cash = 90000, equipment = "portable_generator", research = "region_voltic" },
+		-- Red heat haze over black rock.
+		mood = {
+			fogStart = 60,
+			fogEnd = 500,
+			fogColor = Color3.fromRGB(184, 128, 107),
+			density = 0.4,
+			haze = 2.1,
+			color = Color3.fromRGB(184, 128, 107),
+			decay = Color3.fromRGB(115, 66, 51),
+			glare = 0.16,
+			tint = Color3.fromRGB(255, 242, 230),
+		},
+		sky = {
+			clockTime = 16.5,
+			brightness = 1.9,
+			ambient = Color3.fromRGB(56, 40, 36),
+			outdoorAmbient = Color3.fromRGB(130, 100, 88),
+			exposure = 0.3,
+		},
 	},
 	astral = {
 		id = "astral",
@@ -226,6 +322,25 @@ Regions.defs = {
 		lowGravity = { x = 150, z = 120, radius = 90, multiplier = 0.45 },
 		hazard = "gravity",
 		unlock = { cash = 240000, equipment = "quantum_array", research = "region_astral" },
+		-- Purple night: dark air, a low blue-violet glow.
+		mood = {
+			fogStart = 90,
+			fogEnd = 700,
+			fogColor = Color3.fromRGB(117, 107, 158),
+			density = 0.3,
+			haze = 1.6,
+			color = Color3.fromRGB(117, 107, 158),
+			decay = Color3.fromRGB(56, 51, 102),
+			glare = 0.14,
+			tint = Color3.fromRGB(240, 235, 255),
+		},
+		sky = {
+			clockTime = 0,
+			brightness = 1.2,
+			ambient = Color3.fromRGB(34, 30, 44),
+			outdoorAmbient = Color3.fromRGB(70, 66, 92),
+			exposure = 0.35,
+		},
 	},
 }
 

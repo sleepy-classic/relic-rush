@@ -26,6 +26,10 @@ WorldPalette.WarmWhite = Color3.fromRGB(255, 236, 208)
 WorldPalette.Glass = Color3.fromRGB(186, 214, 216)
 WorldPalette.Cloth = Color3.fromRGB(150, 138, 116)
 WorldPalette.Timber = Color3.fromRGB(108, 78, 52)
+WorldPalette.Snow = Color3.fromRGB(232, 240, 248)
+WorldPalette.Ice = Color3.fromRGB(186, 214, 232)
+WorldPalette.Basalt = Color3.fromRGB(58, 54, 56)
+WorldPalette.Concrete = Color3.fromRGB(150, 148, 142)
 
 -- The material table. Builders pass one of these keys so a "Metal" part is
 -- always the same material and colour.
@@ -53,6 +57,11 @@ WorldPalette.Materials = {
 	NeonTeal = { Material = Enum.Material.Neon, Color = WorldPalette.Teal },
 	Cloth = { Material = Enum.Material.Fabric, Color = WorldPalette.Cloth },
 	Crystal = { Material = Enum.Material.Glass, Color = WorldPalette.Teal },
+	Sand = { Material = Enum.Material.Sand, Color = WorldPalette.Sand },
+	Snow = { Material = Enum.Material.Snow, Color = WorldPalette.Snow },
+	Ice = { Material = Enum.Material.Ice, Color = WorldPalette.Ice },
+	Basalt = { Material = Enum.Material.Basalt, Color = WorldPalette.Basalt },
+	Concrete = { Material = Enum.Material.Concrete, Color = WorldPalette.Concrete },
 }
 
 function WorldPalette.get(key)

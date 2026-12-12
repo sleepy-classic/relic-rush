@@ -361,6 +361,31 @@ def main():
     if "pcall(renderStatus)" not in hud_source:
         failures.append("the HUD status loop is not guarded")
 
+    # Region art pass: every region builds through RegionArt, every region has
+    # a mood, and the client applies it and restores the outpost mood.
+    regions_source = tree.get("ReplicatedStorage/Config/Regions", {}).get("source", "")
+    if regions_source.count("mood =") < 6:
+        failures.append("not every region has a mood table")
+    if "fogColor" not in regions_source or "density" not in regions_source:
+        failures.append("region moods do not set fog and atmosphere density")
+    region_builder_source = tree.get("ServerScriptService/World/RegionBuilder", {}).get("source", "")
+    if "RegionArt.Build" not in region_builder_source:
+        failures.append("RegionBuilder does not build the region art pass")
+    region_art_source = tree.get("ServerScriptService/World/RegionArt", {}).get("source", "")
+    for theme_id in ("desert", "frostline", "overgrown", "voltic", "astral"):
+        if theme_id + " = {" not in region_art_source:
+            failures.append("RegionArt has no theme for " + theme_id)
+    if "ArtFloating" not in region_art_source:
+        failures.append("RegionArt does not flag its deliberate floaters")
+    if "LabelDistance" not in tree.get("ServerScriptService/World/BuildKit", {}).get("source", ""):
+        failures.append("world labels do not carry a short range")
+    atmosphere_source = tree.get("ReplicatedStorage/Client/Controllers/Atmosphere", {}).get("source", "")
+    if "Atmosphere.init" not in atmosphere_source or "FogEnd" not in atmosphere_source:
+        failures.append("the client does not apply the region atmosphere")
+    app_source = tree.get("ReplicatedStorage/Client/Controllers/App", {}).get("source", "")
+    if "Atmosphere.init(App)" not in app_source:
+        failures.append("App does not start the atmosphere controller")
+
     camera_source = tree.get("ReplicatedStorage/Client/Controllers/CameraIntro", {}).get("source", "")
     duration_match = re.search(r"local DURATION = ([\d.]+)", camera_source)
     if not duration_match or float(duration_match.group(1)) >= 2:

@@ -10,6 +10,9 @@ Checks:
 - no outpost part sinks below its foundation
 - the spawn is 25 studs from the door and outside all geometry
 - materials and colours are set, PointLights stay under 40
+- each expansion region: under 4,000 parts, one label per landmark and per
+  site group, short label range, ground contact, no SmoothPlastic, no
+  server billboards, lights under 30, spawn pad, return gate, route and ridge
 
 Exit code 1 on any failure.
 """
@@ -27,6 +30,8 @@ WORLD_MODULES = [
     "StationKit",
     "OutpostSite",
     "OutpostBuilder",
+    "LandmarkKit",
+    "RegionArt",
 ]
 
 HEADER = r"""--!nocheck
@@ -278,6 +283,15 @@ ROOT.ServerScriptService.Services.PlayerDataService = {
 		return { outpost = { stations = {} } }
 	end,
 	Ready = { Connect = function() end },
+}
+
+-- PlotService owns plot slots. The art check only needs a stable slot so the
+-- outpost builder can lay a plot out.
+ROOT.ServerScriptService.Services.PlotService = {
+	Count = 12,
+	IndexFor = function(userId) return (math.abs(userId or 1) % 12) + 1 end,
+	IsOwner = function(player, index) return true end,
+	Get = function(index) return { index = index, owner = 1 } end,
 }
 
 game = {
@@ -581,6 +595,177 @@ if sign then
 	check(box.cy > Layout.PlatformTop + 7, "the sign is high enough to read from the spawn")
 end
 
+-- ===== Expansion regions =================================================
+local RegionsConfig = ROOT.ReplicatedStorage.Config.Regions
+local RegionArt = World.RegionArt
+local regionBudget = 4000
+local regionCounts = {}
+
+local function fakeSites(def)
+	local sites = {}
+	local half = def.size.X * 0.5 - 130
+	for index = 1, def.siteCount or 20 do
+		local angle = index * 2.399963
+		local radius = 90 + ((index * 47) % math.floor(half - 100))
+		table.insert(sites, {
+			x = math.cos(angle) * radius,
+			z = math.sin(angle) * radius,
+			id = string.format("fake_%02d", index),
+			type = "surface",
+		})
+	end
+	return sites
+end
+
+for _, regionId in ipairs(RegionsConfig.order) do
+	if regionId ~= "meadowlands" then
+		local def = RegionsConfig.get(regionId)
+		check(def ~= nil, "region config exists: " .. regionId)
+		local regionModel = Instance.new("Model")
+		regionModel.Name = "Region_" .. regionId
+		regionModel.Parent = ROOT.Workspace
+		local art = RegionArt.Build(regionModel, def, fakeSites(def))
+		local regionParts = partsOf(regionModel)
+		local bodyParts = {}
+		local smooth, untextured, metalReflectance = 0, 0, 0
+		local billboards = 0
+		for _, part in ipairs(regionParts) do
+			if part.Transparency >= 0.9 then
+				-- Invisible label anchors and effect hosts are not geometry.
+			else
+				table.insert(bodyParts, part)
+				if part.Material == nil or part.Color == nil then
+					untextured = untextured + 1
+				elseif part.Material == "Enum.Material.SmoothPlastic" then
+					smooth = smooth + 1
+				end
+				if (part.Reflectance or 0) > 0 and part.Material ~= "Enum.Material.Metal" then
+					metalReflectance = metalReflectance + 1
+					print("  non-metal reflectance: " .. part.Name .. " (" .. tostring(part.Material) .. ")")
+				end
+			end
+		end
+		for _, descendant in ipairs(regionModel:GetDescendants()) do
+			if descendant:IsA("BillboardGui") then billboards = billboards + 1 end
+		end
+		regionCounts[regionId] = #bodyParts
+		print(string.format("region %s: %d parts (%d total)", regionId, #bodyParts, #regionParts))
+		check(#bodyParts <= regionBudget, string.format("%s under 4,000 parts (got %d)", regionId, #bodyParts))
+		check(smooth == 0, string.format("%s has no SmoothPlastic (found %d)", regionId, smooth))
+		check(untextured == 0, string.format("%s every part has a material and colour (unset %d)", regionId, untextured))
+		check(metalReflectance == 0, string.format("%s Reflectance only on metal (found %d)", regionId, metalReflectance))
+		check(billboards == 0, string.format("%s has no server billboards (found %d)", regionId, billboards))
+
+		-- Spawn pad, gate, route and ridge.
+		check(regionModel:FindFirstChild("SpawnPad") ~= nil, regionId .. " has a spawn pad")
+		check(regionModel:FindFirstChild("SpawnSign") ~= nil, regionId .. " has a spawn sign")
+		check(regionModel:FindFirstChild("GateBeam") ~= nil, regionId .. " has a return gate")
+		local routeSlabs, ridgeRocks = 0, 0
+		for _, part in ipairs(regionParts) do
+			if part.Name == "RouteSlab" or part.Name == "LoopSlab" then routeSlabs = routeSlabs + 1 end
+			if part.Name == "RidgeRock" then ridgeRocks = ridgeRocks + 1 end
+		end
+		check(routeSlabs >= 60, string.format("%s has a route between spawn, gate and landmarks (slabs %d)", regionId, routeSlabs))
+		check(ridgeRocks >= 30, string.format("%s has a readable border ridge (rocks %d)", regionId, ridgeRocks))
+
+		-- One label per landmark, one per site group, short range, no overlap.
+		local anchors = labelAnchorsOf(regionModel)
+		local landmarkLabels = 0
+		for _, landmark in ipairs(def.landmarks or {}) do
+			local found = 0
+			for _, anchor in ipairs(anchors) do
+				local p = anchor.CFrame.p
+				local dx = p[1] - (def.center.X + landmark.x)
+				local dz = p[3] - (def.center.Z + landmark.z)
+				if anchor:GetAttribute("LabelDetail") == "LANDMARK" and dx * dx + dz * dz <= 20 * 20 then
+					found = found + 1
+				end
+			end
+			landmarkLabels = landmarkLabels + found
+			check(found == 1, string.format("%s landmark %s has exactly one label (got %d)", regionId, landmark.label or landmark.kind, found))
+	
+			-- The landmark is a real structure: at least six visible parts near it.
+			local nearby = 0
+			local radius = (landmark.scale or 20) * 1.05 + 8
+			for _, part in ipairs(bodyParts) do
+				local p = part.CFrame.p
+				local dx = p[1] - (def.center.X + landmark.x)
+				local dz = p[3] - (def.center.Z + landmark.z)
+				if dx * dx + dz * dz <= radius * radius then nearby = nearby + 1 end
+			end
+			check(nearby >= 6, string.format("%s landmark %s is a structure (parts %d)", regionId, landmark.label or landmark.kind, nearby))
+		end
+		check(landmarkLabels == #(def.landmarks or {}), regionId .. " has one label per landmark")
+		check(#anchors >= #(def.landmarks or {}) + 4, regionId .. " labels spawn, gate and site groups too (got " .. #anchors .. ")")
+		for _, anchor in ipairs(anchors) do
+			local distance = anchor:GetAttribute("LabelDistance") or 99
+			check(distance <= 24, string.format("%s label %s is short range (%s)", regionId, anchor.Name, tostring(distance)))
+		end
+		local tooClose = 0
+		for i = 1, #anchors do
+			local a = anchors[i].CFrame.p
+			for j = i + 1, #anchors do
+				local b = anchors[j].CFrame.p
+				local dx, dy, dz = a[1] - b[1], a[2] - b[2], a[3] - b[3]
+				if math.sqrt(dx * dx + dy * dy + dz * dz) < 4 then
+					tooClose = tooClose + 1
+					print("  close labels: " .. anchors[i].Name .. " / " .. anchors[j].Name)
+				end
+			end
+		end
+		check(tooClose == 0, regionId .. " labels never overlap (close pairs " .. tooClose .. ")")
+
+		-- Nothing floats: every visible group touches the region floor at y = 0.
+		local grounded = {}
+		for _, part in ipairs(bodyParts) do
+			if part:GetAttribute("ArtFloating") then
+				-- Deliberate floaters (astral stones, steam, motes) are allowed.
+			else
+				table.insert(grounded, part)
+			end
+		end
+		local groups, boxes = connectedComponents(grounded, 0.9)
+		local floating = 0
+		for _, group in ipairs(groups) do
+			local lowest = math.huge
+			for _, index in ipairs(group) do
+				lowest = math.min(lowest, boxes[index].minY)
+			end
+			if lowest > 1.7 then
+				floating = floating + 1
+				print(string.format("  floating group: %s (lowest %.1f)", grounded[group[1]].Name, lowest))
+			end
+		end
+		check(floating == 0, string.format("%s has no floating props (floating groups %d)", regionId, floating))
+		local sunk = 0
+		for _, part in ipairs(grounded) do
+			local box = aabb(part)
+			if box.maxY < -0.1 then
+				sunk = sunk + 1
+				print("  buried part: " .. part.Name)
+			end
+		end
+		check(sunk == 0, string.format("%s props rest on the ground (buried %d)", regionId, sunk))
+
+		-- Lights in range.
+		local regionLights = 0
+		for _, descendant in ipairs(regionModel:GetDescendants()) do
+			if descendant:IsA("PointLight") then regionLights = regionLights + 1 end
+		end
+		regionCounts[regionId] = #bodyParts
+		check(regionLights <= 30, string.format("%s PointLights under 30 (got %d)", regionId, regionLights))
+		print(string.format("  %s labels=%d points=%d", regionId, #anchors, regionLights))
+		regionCounts[regionId] = #bodyParts
+	end
+end
+print("region parts: " .. table.concat((function()
+	local out = {}
+	for _, regionId in ipairs(RegionsConfig.order) do
+		if regionCounts[regionId] then table.insert(out, regionId .. "=" .. regionCounts[regionId]) end
+	end
+	return out
+end)(), " "))
+
 -- ===== Summary ============================================================
 print(string.format("checks=%d failures=%d", checks, failures))
 if failures > 0 then
@@ -595,6 +780,14 @@ def module_case(name):
 
 
 def build():
+    import json
+
+    with open(os.path.join(ROOT, "default.project.json"), "r", encoding="utf-8") as handle:
+        project = json.load(handle)
+    streaming = project["tree"]["Workspace"]["$properties"].get("StreamingEnabled")
+    if streaming is not True:
+        raise SystemExit("FAIL: Workspace.StreamingEnabled must be true")
+
     parts = [HEADER]
 
     def wrap(folder_expr, name, source):
@@ -608,6 +801,9 @@ def build():
 
     with open(os.path.join(CONFIG, "Outpost.lua"), "r", encoding="utf-8") as handle:
         parts.append(wrap("ReplicatedStorage.Config", "Outpost", handle.read()))
+
+    with open(os.path.join(CONFIG, "Regions.lua"), "r", encoding="utf-8") as handle:
+        parts.append(wrap("ReplicatedStorage.Config", "Regions", handle.read()))
 
     for name in WORLD_MODULES:
         with open(os.path.join(SRC, name + ".lua"), "r", encoding="utf-8") as handle:

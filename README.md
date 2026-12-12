@@ -47,8 +47,12 @@ Open it in Studio with **File → Open from File**, or use `./tools/rojo serve` 
 
 ## What is in the build
 
-**World.** Six part-built regions, 780-800 studs square, each with its own palette, four or more
-landmarks, a spawn pad, a return gate and 20 discovery sites. Meadowlands keeps its 24 hand-placed
+**World.** Six part-built regions, 780-800 studs square, each with its own palette, five real
+landmarks, a spawn pad with a sign, a return gate, a route between them, a border ridge and 20
+discovery sites. The five expansion regions have their own art pass: dunes and a collapsed caravan,
+snow and ice masts, jungle roots and a fallen statue, lava cracks and metal pylons, or floating
+stones and a star field. Fog, atmosphere colour and density change when the player travels, and
+the outpost mood returns on the way back. Meadowlands keeps its 24 hand-placed
 sites, outpost and two zones. Dustfall Desert has dunes and buried ruins and a sandstorm that cuts
 scan range; Frostline has ice spires and huts and needs a Thermal Field Suit past the far cliffs;
 Overgrown Ruins hides a wall maze with a Vine Gate that opens after two surveys; Voltic Basin drains
@@ -129,10 +133,11 @@ src/ReplicatedStorage/UIAssets    UIBuild (panels, buttons, bars, chips)
 src/ServerScriptService/Services  Security, PlayerData, Scanner, Extraction, Relic, Economy,
                                   Equipment, Research, Contract, Outpost, Region, Tutorial,
                                   Gravity, Prestige*, Event*, Leaderboard*, Purchase*
-src/ServerScriptService/World     WorldState, MeadowlandsBuilder, RegionBuilder, TravelHub,
-                                  SiteBuilder, OutpostBuilder
-src/StarterPlayer/.../Controllers App, HUD, Scanner, Extraction, Panels (mapped to ReplicatedStorage)
-tools/                            install_rojo.sh, verify_place.py, make_tests.py, check_wiring.py
+src/ServerScriptService/World     WorldState, MeadowlandsBuilder, RegionBuilder, RegionArt,
+                                  LandmarkKit, TravelHub, SiteBuilder, OutpostBuilder
+src/StarterPlayer/.../Controllers App, HUD, Scanner, Extraction, Atmosphere, Panels (mapped to ReplicatedStorage)
+tools/                            install_rojo.sh, verify_place.py, make_tests.py, check_wiring.py,
+                                  make_art_check.py (outpost + five regions)
 ```
 
 `*` = clearly marked, unwired milestone stubs.
