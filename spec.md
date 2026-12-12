@@ -131,9 +131,9 @@ Validate every remote: argument types and ranges, player state and distance, coo
 Mobile first: StreamingEnabled where appropriate, efficient models, limited particles, reusable UI components, event-driven UI updates, sensible server intervals, minimal remote traffic, efficient region loading, cleanup of temporary objects and connections. No expensive per-frame loops where not needed.
 
 ## 21. Structure
-ReplicatedStorage: Shared, Config, DataDefinitions, Remotes, UIAssets.
+ReplicatedStorage: Shared, Config, DataDefinitions, Remotes, UIAssets, Client/Controllers.
 ServerScriptService/Services: PlayerDataService, DiscoveryService, ScannerService, ExtractionService, RelicService, EconomyService, EquipmentService, ResearchService, OutpostService, ContractService, RegionService, PrestigeService, EventService, LeaderboardService, SecurityService, PurchaseService.
-StarterPlayer/StarterPlayerScripts/Controllers. StarterGui: MainHUD, MapUI, ScannerUI, ExtractionUI, CatalogueUI, EquipmentUI, ResearchUI, OutpostUI, ContractUI, ProfileUI, SettingsUI.
+StarterPlayer/StarterPlayerScripts: ClientMain only; Controllers map into ReplicatedStorage/Client/Controllers. StarterGui: MainHUD, MapUI, ScannerUI, ExtractionUI, CatalogueUI, EquipmentUI, ResearchUI, OutpostUI, ContractUI, ProfileUI, SettingsUI.
 Workspace: Regions, DiscoverySites, OutpostTemplates, NPCs, EventLocations.
 Keep config and content data separate from service logic. Clear naming, comments on complex systems, consistent error handling.
 
