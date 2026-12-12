@@ -15,6 +15,9 @@ local appRef = nil
 local widgets = {}
 local toasts = {}
 local toastHost = nil
+-- Declared before HUD.init uses it: a local function declared below would be a
+-- nil global at the call site.
+local renderStatus = nil
 
 -- Six tabs, so every tap target stays at least 56 px wide on a 392 px
 -- phone. Profile and Settings open from the outpost panel and from P and S.
@@ -301,10 +304,15 @@ function HUD.init(app)
 
 	-- One string rebuild a second keeps the event countdown honest without any
 	-- extra network traffic and without moving the HUD layout.
+	local reported = false
 	task.spawn(function()
 		while true do
 			task.wait(1)
-			renderStatus()
+			local ok, err = pcall(renderStatus)
+			if not ok and not reported then
+				reported = true
+				warn("[RelicRush] HUD.renderStatus failed: " .. tostring(err))
+			end
 		end
 	end)
 end
@@ -314,7 +322,7 @@ end
 local statusState = nil
 local statusAt = 0
 
-local function renderStatus()
+function renderStatus()
 	local state = statusState
 	if not state then
 		return

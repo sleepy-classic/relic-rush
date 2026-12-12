@@ -63,9 +63,20 @@ local function controlPoint(kind)
 end
 
 local function place(point, label, below)
-	local viewport = Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize or Vector2.new(392, 844)
-	local width = 180
-	local x = math.clamp(point.X, width / 2 + 6, viewport.X - width / 2 - 6)
+	local camera = Workspace.CurrentCamera
+	local viewport = (camera and camera.ViewportSize) or Vector2.new(392, 844)
+	-- A narrow or not-yet-sized viewport must not make a negative range, and a
+	-- frame wider than the screen must not push the maximum below the minimum.
+	local width = math.max(0, math.min(180, viewport.X - 12))
+	if width <= 0 then
+		frame.Visible = false
+		return
+	end
+	local margin = width / 2 + 6
+	local lo = math.min(margin, viewport.X - margin)
+	local hi = math.max(margin, viewport.X - margin)
+	local x = math.clamp(point.X, lo, hi)
+	local maxY = math.max(0, viewport.Y - 84)
 	if below then
 		frame.AnchorPoint = Vector2.new(0.5, 0)
 		frame.Position = UDim2.fromOffset(x, point.Y + 18)
@@ -74,7 +85,7 @@ local function place(point, label, below)
 		caption.Position = UDim2.fromOffset(0, 0)
 	else
 		frame.AnchorPoint = Vector2.new(0.5, 1)
-		frame.Position = UDim2.fromOffset(x, math.max(96, point.Y - 16))
+		frame.Position = UDim2.fromOffset(x, math.clamp(point.Y - 16, math.min(96, maxY), math.max(96, maxY)))
 		glyph.Text = "▼"
 		glyph.Position = UDim2.fromOffset(0, 0)
 		caption.Position = UDim2.fromOffset(0, 30)
@@ -145,13 +156,26 @@ function TutorialGuide.init(app)
 		Size = UDim2.new(1, 0, 0, 14),
 	})
 
+	-- One bad frame must never repeat at frame rate: report each distinct
+	-- message once, then keep quiet.
+	local reported = {}
 	RunService.Heartbeat:Connect(function(delta)
 		elapsed = elapsed + delta
 		if elapsed < 0.1 then
 			return
 		end
 		elapsed = 0
-		update()
+		local ok, err = pcall(update)
+		if not ok then
+			local message = tostring(err)
+			if not reported[message] then
+				reported[message] = true
+				warn("[RelicRush] TutorialGuide.update failed: " .. message)
+			end
+			if frame then
+				frame.Visible = false
+			end
+		end
 	end)
 end
 

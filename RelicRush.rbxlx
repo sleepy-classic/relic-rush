@@ -1267,6 +1267,9 @@ local appRef = nil
 local widgets = {}
 local toasts = {}
 local toastHost = nil
+-- Declared before HUD.init uses it: a local function declared below would be a
+-- nil global at the call site.
+local renderStatus = nil
 
 -- Six tabs, so every tap target stays at least 56 px wide on a 392 px
 -- phone. Profile and Settings open from the outpost panel and from P and S.
@@ -1553,10 +1556,15 @@ function HUD.init(app)
 
 	-- One string rebuild a second keeps the event countdown honest without any
 	-- extra network traffic and without moving the HUD layout.
+	local reported = false
 	task.spawn(function()
 		while true do
 			task.wait(1)
-			renderStatus()
+			local ok, err = pcall(renderStatus)
+			if not ok and not reported then
+				reported = true
+				warn("[RelicRush] HUD.renderStatus failed: " .. tostring(err))
+			end
 		end
 	end)
 end
@@ -1566,7 +1574,7 @@ end
 local statusState = nil
 local statusAt = 0
 
-local function renderStatus()
+function renderStatus()
 	local state = statusState
 	if not state then
 		return
@@ -1665,25 +1673,35 @@ local UIBuild = require(ReplicatedStorage.UIAssets.UIBuild)
 local Loading = {}
 
 local gui = nil
+local coverFrame = nil
 local shownAt = 0
 
+-- Only a Frame has BackgroundTransparency. The ScreenGui that holds it does
+-- not, so fade the Frame and destroy the ScreenGui when the fade is done. A
+-- failed tween must never stop the first frame from appearing.
 local function hide()
 	if not gui then
 		return
 	end
-	local cover = gui
+	local screen = gui
+	local cover = coverFrame
 	gui = nil
-	TweenService:Create(cover, TweenInfo.new(0.35), { BackgroundTransparency = 1 }):Play()
-	for _, child in ipairs(cover:GetDescendants()) do
-		if child:IsA("TextLabel") then
-			TweenService:Create(child, TweenInfo.new(0.30), { TextTransparency = 1 }):Play()
-		elseif child:IsA("Frame") then
-			TweenService:Create(child, TweenInfo.new(0.30), { BackgroundTransparency = 1 }):Play()
+	coverFrame = nil
+	pcall(function()
+		if cover and cover:IsA("Frame") then
+			TweenService:Create(cover, TweenInfo.new(0.35), { BackgroundTransparency = 1 }):Play()
 		end
-	end
+		for _, child in ipairs(screen:GetDescendants()) do
+			if child:IsA("TextLabel") then
+				TweenService:Create(child, TweenInfo.new(0.30), { TextTransparency = 1 }):Play()
+			elseif child:IsA("Frame") then
+				TweenService:Create(child, TweenInfo.new(0.30), { BackgroundTransparency = 1 }):Play()
+			end
+		end
+	end)
 	task.delay(0.5, function()
-		if cover.Parent then
-			cover:Destroy()
+		if screen.Parent then
+			screen:Destroy()
 		end
 	end)
 end
@@ -1703,9 +1721,12 @@ function Loading.init(app)
 		Name = "Cover",
 		BackgroundColor3 = Theme.Color.Void,
 		BackgroundTransparency = 0,
+		-- Not a ScreenGui: this is the Frame that owns the fade.
+		ZIndex = 1,
 		BorderSizePixel = 0,
 		Size = UDim2.fromScale(1, 1),
 	})
+	coverFrame = cover
 	UIBuild.new("Frame", {
 		Parent = cover,
 		BackgroundColor3 = Theme.Color.Amber,
@@ -4059,9 +4080,20 @@ local function controlPoint(kind)
 end
 
 local function place(point, label, below)
-	local viewport = Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize or Vector2.new(392, 844)
-	local width = 180
-	local x = math.clamp(point.X, width / 2 + 6, viewport.X - width / 2 - 6)
+	local camera = Workspace.CurrentCamera
+	local viewport = (camera and camera.ViewportSize) or Vector2.new(392, 844)
+	-- A narrow or not-yet-sized viewport must not make a negative range, and a
+	-- frame wider than the screen must not push the maximum below the minimum.
+	local width = math.max(0, math.min(180, viewport.X - 12))
+	if width <= 0 then
+		frame.Visible = false
+		return
+	end
+	local margin = width / 2 + 6
+	local lo = math.min(margin, viewport.X - margin)
+	local hi = math.max(margin, viewport.X - margin)
+	local x = math.clamp(point.X, lo, hi)
+	local maxY = math.max(0, viewport.Y - 84)
 	if below then
 		frame.AnchorPoint = Vector2.new(0.5, 0)
 		frame.Position = UDim2.fromOffset(x, point.Y + 18)
@@ -4070,7 +4102,7 @@ local function place(point, label, below)
 		caption.Position = UDim2.fromOffset(0, 0)
 	else
 		frame.AnchorPoint = Vector2.new(0.5, 1)
-		frame.Position = UDim2.fromOffset(x, math.max(96, point.Y - 16))
+		frame.Position = UDim2.fromOffset(x, math.clamp(point.Y - 16, math.min(96, maxY), math.max(96, maxY)))
 		glyph.Text = "▼"
 		glyph.Position = UDim2.fromOffset(0, 0)
 		caption.Position = UDim2.fromOffset(0, 30)
@@ -4141,13 +4173,26 @@ function TutorialGuide.init(app)
 		Size = UDim2.new(1, 0, 0, 14),
 	})
 
+	-- One bad frame must never repeat at frame rate: report each distinct
+	-- message once, then keep quiet.
+	local reported = {}
 	RunService.Heartbeat:Connect(function(delta)
 		elapsed = elapsed + delta
 		if elapsed < 0.1 then
 			return
 		end
 		elapsed = 0
-		update()
+		local ok, err = pcall(update)
+		if not ok then
+			local message = tostring(err)
+			if not reported[message] then
+				reported[message] = true
+				warn("[RelicRush] TutorialGuide.update failed: " .. message)
+			end
+			if frame then
+				frame.Visible = false
+			end
+		end
 	end)
 end
 

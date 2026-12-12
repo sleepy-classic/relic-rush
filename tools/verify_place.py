@@ -338,6 +338,28 @@ def main():
     loading_source = tree.get("ReplicatedStorage/Client/Controllers/Loading", {}).get("source", "")
     if "RELIC RUSH" not in loading_source:
         failures.append("the loading screen is missing the game name")
+    if "TweenService:Create(gui" in loading_source or "local cover = gui" in loading_source:
+        failures.append("the loading screen tweens the ScreenGui, which has no BackgroundTransparency")
+    if "coverFrame" not in loading_source or "pcall(function()" not in loading_source:
+        failures.append("the loading fade does not target its own Frame inside a pcall")
+
+    # Live log guards: a clamp range computed from the viewport, a tutorial
+    # update that cannot repeat at frame rate, and a HUD helper declared before
+    # the loop that calls it.
+    guide_source = tree.get("ReplicatedStorage/Client/Controllers/TutorialGuide", {}).get("source", "")
+    if "local lo = math.min(" not in guide_source or "local hi = math.max(" not in guide_source:
+        failures.append("TutorialGuide.place does not build a safe clamp range with math.min/math.max")
+    if "math.clamp(point.X, lo, hi)" not in guide_source:
+        failures.append("TutorialGuide.place clamps the arrow against raw screen edges")
+    if "pcall(update)" not in guide_source:
+        failures.append("TutorialGuide.update is not guarded, so one bad frame can repeat every frame")
+    if "math.max(0, math.min(180, viewport.X - 12))" not in guide_source:
+        failures.append("TutorialGuide.place does not clamp the arrow width to the viewport")
+
+    if "local renderStatus" not in hud_source or hud_source.find("local renderStatus") > hud_source.find("function HUD.init"):
+        failures.append("HUD.renderStatus is used before it is declared")
+    if "pcall(renderStatus)" not in hud_source:
+        failures.append("the HUD status loop is not guarded")
 
     camera_source = tree.get("ReplicatedStorage/Client/Controllers/CameraIntro", {}).get("source", "")
     duration_match = re.search(r"local DURATION = ([\d.]+)", camera_source)

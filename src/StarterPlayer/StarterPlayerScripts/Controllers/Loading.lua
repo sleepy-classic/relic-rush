@@ -10,25 +10,35 @@ local UIBuild = require(ReplicatedStorage.UIAssets.UIBuild)
 local Loading = {}
 
 local gui = nil
+local coverFrame = nil
 local shownAt = 0
 
+-- Only a Frame has BackgroundTransparency. The ScreenGui that holds it does
+-- not, so fade the Frame and destroy the ScreenGui when the fade is done. A
+-- failed tween must never stop the first frame from appearing.
 local function hide()
 	if not gui then
 		return
 	end
-	local cover = gui
+	local screen = gui
+	local cover = coverFrame
 	gui = nil
-	TweenService:Create(cover, TweenInfo.new(0.35), { BackgroundTransparency = 1 }):Play()
-	for _, child in ipairs(cover:GetDescendants()) do
-		if child:IsA("TextLabel") then
-			TweenService:Create(child, TweenInfo.new(0.30), { TextTransparency = 1 }):Play()
-		elseif child:IsA("Frame") then
-			TweenService:Create(child, TweenInfo.new(0.30), { BackgroundTransparency = 1 }):Play()
+	coverFrame = nil
+	pcall(function()
+		if cover and cover:IsA("Frame") then
+			TweenService:Create(cover, TweenInfo.new(0.35), { BackgroundTransparency = 1 }):Play()
 		end
-	end
+		for _, child in ipairs(screen:GetDescendants()) do
+			if child:IsA("TextLabel") then
+				TweenService:Create(child, TweenInfo.new(0.30), { TextTransparency = 1 }):Play()
+			elseif child:IsA("Frame") then
+				TweenService:Create(child, TweenInfo.new(0.30), { BackgroundTransparency = 1 }):Play()
+			end
+		end
+	end)
 	task.delay(0.5, function()
-		if cover.Parent then
-			cover:Destroy()
+		if screen.Parent then
+			screen:Destroy()
 		end
 	end)
 end
@@ -48,9 +58,12 @@ function Loading.init(app)
 		Name = "Cover",
 		BackgroundColor3 = Theme.Color.Void,
 		BackgroundTransparency = 0,
+		-- Not a ScreenGui: this is the Frame that owns the fade.
+		ZIndex = 1,
 		BorderSizePixel = 0,
 		Size = UDim2.fromScale(1, 1),
 	})
+	coverFrame = cover
 	UIBuild.new("Frame", {
 		Parent = cover,
 		BackgroundColor3 = Theme.Color.Amber,
