@@ -4,7 +4,6 @@
 -- station structures from StationKit. Labels are invisible anchors; the
 -- client draws one BillboardGui per station, only when the player is close.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
 
 local Outpost = require(ReplicatedStorage.Config.Outpost)
 local PlayerData = require(script.Parent.Parent.Services.PlayerDataService)
@@ -15,7 +14,6 @@ local StationKit = require(script.Parent.StationKit)
 
 local OutpostBuilder = {}
 local plots = {} -- [userId] = Model
-local spinning = false
 
 local TOP = Layout.PlotTop
 local SPACING = Layout.StationSpacing
@@ -91,31 +89,6 @@ local function buildStation(model, def, level, index, plotCFrame)
 	return station
 end
 
-local function cleanupFans()
-	for index = #StationKit.Fans, 1, -1 do
-		local fan = StationKit.Fans[index]
-		if not fan.part or not fan.part.Parent then
-			table.remove(StationKit.Fans, index)
-		end
-	end
-end
-
-local function startFans()
-	if spinning then
-		return
-	end
-	spinning = true
-	RunService.Heartbeat:Connect(function(delta)
-		cleanupFans()
-		for _, fan in ipairs(StationKit.Fans) do
-			local part = fan.part
-			if part and part.Parent then
-				part.CFrame = part.CFrame * CFrame.Angles(0, 0, delta * fan.speed)
-			end
-		end
-	end)
-end
-
 function OutpostBuilder.Build(player)
 	local data = PlayerData.Get(player)
 	local index = PlotService.IndexFor(player.UserId)
@@ -148,7 +121,8 @@ function OutpostBuilder.Build(player)
 	end
 	p(model, "Barrel", Vector3.new(2, 2, 2), plotCFrame * CFrame.new(6.6, TOP + 1, 21.4) * CFrame.Angles(0, 0, math.rad(90)), "Wood")
 
-	startFans()
+	-- Machine motion is drawn on the client (Controllers/Effects) on one shared
+	-- tick, so the server sends no per-frame part updates.
 end
 
 function OutpostBuilder.Refresh(player, stationId)

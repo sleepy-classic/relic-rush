@@ -7,9 +7,6 @@ local WorldPalette = require(script.Parent.WorldPalette)
 
 local StationKit = {}
 
--- Fans that OutpostBuilder spins on the server.
-StationKit.Fans = {}
-
 local function p(parent, name, size, cframe, key, options)
 	return BuildKit.part(parent, name, size, cframe, key, options)
 end
@@ -48,6 +45,8 @@ local function research_lab(parent, base, level, accent)
 		reflectance = 0.2,
 	})
 	dish.CanCollide = false
+	-- The client turns this slowly. One small motion per running machine.
+	dish:SetAttribute("MachineMotion", "gear")
 	p(parent, "DishLamp", Vector3.new(0.5, 0.8, 0.8), base * CFrame.new(2.6, 11.9, -1.4), "NeonTeal")
 	local console = p(parent, "Console", Vector3.new(3, 1.8, 1.4), base * CFrame.new(-2.4, 2.2, 3.4), "Metal", { reflectance = 0.1 })
 	screen(console, Vector3.new(2.4, 1.1, 0.2), base * CFrame.new(-2.4, 2.4, 4.15), "LAB", WorldPalette.Teal)
@@ -87,6 +86,7 @@ local function appraisal_desk(parent, base, level, accent)
 	p(parent, "LampArm", Vector3.new(0.24, 2.6, 0.24), base * CFrame.new(2.8, 5.4, 0.4) * CFrame.Angles(math.rad(-18), 0, 0), "Metal", { reflectance = 0.2 })
 	local lens = BuildKit.cylinder(parent, "Lens", Vector3.new(0.3, 1.5, 1.5), base * CFrame.new(2.8, 6.55, 0.75) * CFrame.Angles(0, math.rad(90), math.rad(70)), "NeonAmber")
 	lens.CanCollide = false
+	lens:SetAttribute("MachineMotion", "pulse")
 	BuildKit.light(lens, WorldPalette.WarmWhite, 1.4, 22)
 	p(parent, "Register", Vector3.new(1.9, 1.4, 1.5), base * CFrame.new(-2.8, 4.8, 0), "MetalDark", { reflectance = 0.1 })
 	screen(parent, Vector3.new(1.3, 0.7, 0.2), base * CFrame.new(-2.8, 5, 0.85), "$", WorldPalette.Amber)
@@ -124,7 +124,8 @@ local function tool_workshop(parent, base, level, accent)
 	p(parent, "GrinderBody", Vector3.new(2.2, 1.4, 1.6), base * CFrame.new(3.3, 4.3, 0), "MetalDark", { reflectance = 0.15 })
 	local wheel = BuildKit.cylinder(parent, "GrindWheel", Vector3.new(0.6, 1.6, 1.6), base * CFrame.new(3.3, 5.3, 0.1) * CFrame.Angles(0, 0, math.rad(90)), "Stone", { canCollide = false })
 	wheel.CanQuery = false
-	p(parent, "GrinderGuard", Vector3.new(1.2, 0.3, 1.7), base * CFrame.new(3.3, 6.1, 0.1), "Metal")
+	local guard = p(parent, "GrinderGuard", Vector3.new(1.2, 0.3, 1.7), base * CFrame.new(3.3, 6.1, 0.1), "Metal")
+	guard:SetAttribute("MachineMotion", "hammer")
 	local roof = p(parent, "Awning", Vector3.new(10, 0.35, 7), base * CFrame.new(0, 7.6, -0.6) * CFrame.Angles(math.rad(-7), 0, 0), "WoodDark")
 	roof.CanCollide = false
 	for side = -1, 1, 2 do
@@ -165,7 +166,7 @@ local function power_station(parent, base, level, accent)
 		canCollide = false,
 		canQuery = false,
 	})
-	table.insert(StationKit.Fans, { part = blades, speed = 7 })
+	blades:SetAttribute("MachineMotion", "gear")
 	-- Cables to the platform edge.
 	for index = 1, 3 do
 		local cable = p(parent, "Cable", Vector3.new(0.3, 0.3, 5.4), base * CFrame.new(-3.4, 1.4 + index * 0.35, 3.2) * CFrame.Angles(math.rad(-12), math.rad(index * 12), 0), "MetalDark", {
@@ -200,6 +201,7 @@ local function storage_vault(parent, base, level, accent)
 	end
 	p(parent, "DoorStripe", Vector3.new(5.2, 0.35, 0.2), base * CFrame.new(0, 6.4, 4.65), "NeonAmber", { canCollide = false })
 	local doorLamp = p(parent, "DoorLamp", Vector3.new(1.2, 0.4, 0.4), base * CFrame.new(0, 7.2, 4.4), "NeonAmber")
+	doorLamp:SetAttribute("MachineMotion", "pulse")
 	BuildKit.light(doorLamp, WorldPalette.WarmWhite, 1, 16)
 	for index = 1, 2 do
 		p(parent, "Crate", Vector3.new(2.2, 2.2, 2.2), base * CFrame.new(-4.2 + (index - 1) * 2.3, 1.6, 3.6), "WoodPlanks")
@@ -246,6 +248,7 @@ local function museum_gallery(parent, base, level, accent)
 		relic.CanCollide = false
 	end
 	local galleryLight = p(parent, "GalleryLamp", Vector3.new(2.4, 0.3, 0.6), base * CFrame.new(0, 7, 1.4), "NeonAmber")
+	galleryLight:SetAttribute("MachineMotion", "pulse")
 	BuildKit.light(galleryLight, WorldPalette.WarmWhite, 1.1, 20)
 	if level >= 2 then
 		p(parent, "Bench", Vector3.new(4, 0.4, 1.2), base * CFrame.new(0, 1.4, 4.2), "WoodPlanks")
@@ -284,8 +287,9 @@ local function planning_room(parent, base, level, accent)
 		p(parent, "TableLeg", Vector3.new(0.4, 1.8, 0.4), base * CFrame.new(leg[1], 1.5, leg[2] + 0.6), "WoodDark")
 	end
 	p(parent, "Chart", Vector3.new(2.6, 0.1, 2), base * CFrame.new(0, 2.85, 0.6), "Cloth", { canCollide = false })
-	p(parent, "Lantern", Vector3.new(0.7, 1, 0.7), base * CFrame.new(2.4, 3.3, 0.6), "NeonAmber")
-	BuildKit.light(parent:FindFirstChild("Lantern"), WorldPalette.WarmWhite, 1.3, 18)
+	local lantern = p(parent, "Lantern", Vector3.new(0.7, 1, 0.7), base * CFrame.new(2.4, 3.3, 0.6), "NeonAmber")
+	lantern:SetAttribute("MachineMotion", "pulse")
+	BuildKit.light(lantern, WorldPalette.WarmWhite, 1.3, 18)
 	for side = -1, 1, 2 do
 		p(parent, "ChairSeat", Vector3.new(1.5, 0.3, 1.5), base * CFrame.new(side * 2.2, 1.7, 3.2), "WoodPlanks")
 		p(parent, "ChairBack", Vector3.new(1.5, 1.8, 0.25), base * CFrame.new(side * 2.2, 2.6, 3.95), "WoodPlanks")
@@ -319,7 +323,8 @@ local function transport_garage(parent, base, level, accent)
 	for _, spot in ipairs({ { -3.4, -2.4 }, { 3.4, -2.4 }, { -3.4, 3.2 }, { 3.4, 3.2 } }) do
 		BuildKit.cylinder(parent, "LiftPiston", Vector3.new(1.6, 0.9, 0.9), base * CFrame.new(spot[1], 2.1, spot[2]), "Copper")
 	end
-	p(parent, "LiftPlatform", Vector3.new(9, 0.4, 6), base * CFrame.new(0, 3, 0.4), "Metal", { reflectance = 0.15 })
+	local lift = p(parent, "LiftPlatform", Vector3.new(9, 0.4, 6), base * CFrame.new(0, 3, 0.4), "Metal", { reflectance = 0.15 })
+	lift:SetAttribute("MachineMotion", "hammer")
 	p(parent, "Vehicle", Vector3.new(6, 2.2, 3.4), base * CFrame.new(0, 4.4, 0.4), "WoodDark", { reflectance = 0.05 })
 	p(parent, "VehicleCab", Vector3.new(2.4, 1.4, 3.4), base * CFrame.new(-1.4, 5.6, 0.4), "Cloth")
 	for _, wheel in ipairs({ { -2, -1.8 }, { 2, -1.8 }, { -2, 2.6 }, { 2, 2.6 } }) do

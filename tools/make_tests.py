@@ -27,6 +27,8 @@ MODULES = [
     ("Shared", "Prestige"),
     ("Shared", "Settings"),
     ("Shared", "Audio"),
+    ("Shared", "Juice"),
+    ("Shared", "EffectPool"),
     ("Shared", "TutorialFlow"),
     ("Shared", "Objectives"),
     ("Shared", "EventSchedule"),
@@ -921,6 +923,67 @@ local freshChain = { objective = { index = 1 } }
 local snapshotOne = ObjectivesMath.snapshot(freshChain, ObjectiveConfig)
 check(snapshotOne.index == 1 and snapshotOne.total == #ObjectiveConfig.steps, "the snapshot shows your place in the chain")
 check(snapshotOne.reward.cash > 0, "the snapshot carries the reward")
+
+-- Effects and pools ---------------------------------------------------------
+local Juice = ROOT.Shared.Juice
+local EffectPool = ROOT.Shared.EffectPool
+
+check(Juice.lootSeconds() <= 1.5, "the loot moment stays under 1.5 s, got " .. Juice.lootSeconds())
+check(Juice.lootSeconds() > 0.6, "the loot moment is long enough to read")
+check(Juice.regionSeconds() <= 1, "the region card stays under 1 s, got " .. Juice.regionSeconds())
+
+local budget = 0
+for name, cap in pairs(Juice.limits) do
+	check(type(cap) == "number" and cap >= 1, "pool " .. name .. " has a cap")
+	check(cap <= 32, "pool " .. name .. " stays small, got " .. tostring(cap))
+	budget = budget + cap
+end
+check(budget > 0 and budget <= 64, "the whole effect budget stays small, got " .. budget)
+
+for _, rarityId in ipairs(Rarities.order) do
+	local stars = Juice.starsFor(rarityId)
+	check(stars >= 1 and stars <= 5, "rarity " .. rarityId .. " shows 1-5 stars, got " .. stars)
+	local cue = Juice.cueForRarity(rarityId)
+	check(Cues.cue(cue) ~= nil, "rarity " .. rarityId .. " has a quiet cue")
+end
+check(Juice.starsFor("standard") < Juice.starsFor("unknown"), "rarer finds show more stars")
+for name, cueName in pairs(Juice.cues) do
+	check(Cues.cue(cueName) ~= nil, "effects cue " .. name .. " exists in the sound catalogue")
+end
+for kind, def in pairs(Juice.machine) do
+	check(def.cycle > 0.5 and def.cycle <= 5, "machine " .. kind .. " has a short cycle")
+	check(def.speed > 0, "machine " .. kind .. " has a speed")
+end
+check(#Juice.machineKinds() >= 4, "four machine motions are defined")
+
+-- The pool is the cap: a full pool reuses and never builds.
+local built = 0
+local probe = EffectPool.new("probe", 4, function(index)
+	built = built + 1
+	return { index = index }
+end)
+check(probe.created == 4 and built == 4, "the pool builds exactly its cap")
+check(probe:count() == 4, "the pool reports its cap")
+local held = {}
+for index = 1, 4 do
+	local item = probe:acquire()
+	check(item ~= nil and item.active, "pool item " .. index .. " is handed out")
+	held[index] = item
+end
+check(probe.active == 4, "all four items are in use")
+local fifth = probe:acquire()
+check(fifth ~= nil and built == 4, "a full pool reuses an item and builds nothing")
+check(probe.steals >= 1, "the pool counts a reuse")
+check(probe:release(held[1]) and probe.active == 3, "a released item frees its place")
+check(not probe:release(held[1]), "a released item cannot be released twice")
+local again = probe:acquire()
+check(again == held[1] or again == held[2] or again == held[3] or again == held[4], "the pool only hands out its own items")
+check(built == 4, "no effect instance was built after boot")
+
+local tiny = EffectPool.new("tiny", 0, function()
+	return {}
+end)
+check(tiny.created == 1, "a pool of zero still holds one item")
 
 print(string.format("checks=%d failures=%d", checks, failures))
 if failures > 0 then

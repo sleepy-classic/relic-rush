@@ -4,7 +4,7 @@
 -- depth tested so walls hide it, hidden while a panel is open, and never more
 -- than one label per player. No server-side billboards and no free text.
 local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
+local Motion = require(script.Parent.Motion)
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -152,7 +152,7 @@ function PlayerLabels.init(app)
 	app.onState(function()
 		refresh()
 	end)
-	RunService.Heartbeat:Connect(function(delta)
+	Motion.every("playerLabels", function(delta)
 		elapsed = elapsed + delta
 		if elapsed < 0.15 then
 			return

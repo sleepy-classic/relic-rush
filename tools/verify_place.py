@@ -386,6 +386,22 @@ def main():
     if "Atmosphere.init(App)" not in app_source:
         failures.append("App does not start the atmosphere controller")
 
+    # Juice pass: feedback and motion only, one shared tick, fixed pools.
+    effects_source = tree.get("ReplicatedStorage/Client/Controllers/Effects", {}).get("source", "")
+    if "[RelicRush Effects] boot" not in effects_source:
+        failures.append("the effects controller has no boot line with its pool sizes")
+    if "Juice.limits" not in effects_source:
+        failures.append("the effect pools do not read their caps from Juice")
+    if "Motion.every(\"effects\"" not in effects_source:
+        failures.append("the effects do not run on the shared Motion tick")
+    motion_source = tree.get("ReplicatedStorage/Client/Controllers/Motion", {}).get("source", "")
+    if "Heartbeat:Connect" not in motion_source or "Instance.new" in motion_source:
+        failures.append("Motion must own the only tick and build nothing in it")
+    if "Juice.limits.coin" not in hud_source:
+        failures.append("the coin pop is not capped by the Juice budget")
+    if "Effects.init(App)" not in app_source:
+        failures.append("App does not start the effects controller")
+
     camera_source = tree.get("ReplicatedStorage/Client/Controllers/CameraIntro", {}).get("source", "")
     duration_match = re.search(r"local DURATION = ([\d.]+)", camera_source)
     if not duration_match or float(duration_match.group(1)) >= 2:

@@ -8,6 +8,8 @@ local UIBuild = require(ReplicatedStorage.UIAssets.UIBuild)
 local Util = require(ReplicatedStorage.Shared.Util)
 local Regions = require(ReplicatedStorage.Config.Regions)
 local Tutorial = require(ReplicatedStorage.Config.Tutorial)
+local Juice = require(ReplicatedStorage.Shared.Juice)
+local EffectPool = require(ReplicatedStorage.Shared.EffectPool)
 
 local HUD = {}
 
@@ -15,6 +17,9 @@ local appRef = nil
 local widgets = {}
 local toasts = {}
 local toastHost = nil
+-- Coin pop: six frames built once, flown to the cash counter on a sale.
+local coinHost = nil
+local coinPool = nil
 -- Declared before HUD.init uses it: a local function declared below would be a
 -- nil global at the call site.
 local renderStatus = nil
@@ -40,7 +45,7 @@ local function pill(parent, caption, accent, width, order)
 		ClipsDescendants = true,
 	})
 	UIBuild.corner(frame, Theme.Radius.Small)
-	UIBuild.stroke(frame, Theme.Color.LineSoft, 1)
+	local frameStroke = UIBuild.stroke(frame, Theme.Color.LineSoft, 1)
 	UIBuild.new("Frame", {
 		Parent = frame,
 		BackgroundColor3 = accent,
@@ -66,7 +71,77 @@ local function pill(parent, caption, accent, width, order)
 		Size = UDim2.new(1, -12, 0, 22),
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	})
-	return { frame = frame, value = valueLabel, caption = captionLabel }
+	return { frame = frame, value = valueLabel, caption = captionLabel, stroke = frameStroke }
+end
+
+-- One coin flies from the bottom of the screen to the cash counter. The coin
+-- is taken from the pool, so a burst of sales never builds a new frame.
+local function flyCoin(item, delay)
+	if not item or not coinHost then
+		return
+	end
+	item.token = (item.token or 0) + 1
+	local token = item.token
+	item.frame.Visible = false
+	task.delay(delay, function()
+		if item.token ~= token or not item.frame.Parent then
+			return
+		end
+		local pill = widgets.cash and widgets.cash.frame
+		if not pill then
+			coinPool:release(item)
+			return
+		end
+		local hostAt = coinHost.AbsolutePosition
+		local hostSize = coinHost.AbsoluteSize
+		local target = pill.AbsolutePosition - hostAt
+		local targetSize = pill.AbsoluteSize
+		local fromX = hostSize.X * 0.5 - 10 + math.random(-26, 26)
+		local fromY = hostSize.Y - 110
+		local toX = target.X + targetSize.X * 0.7 - 10
+		local toY = target.Y + targetSize.Y * 0.5 - 10
+		item.frame.Position = UDim2.fromOffset(fromX, fromY)
+		item.frame.BackgroundTransparency = 0
+		item.frame.Visible = true
+		local info = TweenInfo.new(Juice.durations.coin, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		TweenService:Create(item.frame, info, {
+			Position = UDim2.fromOffset(toX, toY),
+			BackgroundTransparency = 0.15,
+		}):Play()
+		task.delay(Juice.durations.coin, function()
+			if item.token ~= token then
+				return
+			end
+			item.frame.Visible = false
+			coinPool:release(item)
+		end)
+	end)
+end
+
+-- A sale pays: gold flash on the counter and three coins. The flash is the
+-- same gold as the sale card, and it fades back to the normal counter.
+function HUD.flashCash(amount)
+	if not widgets.cash then
+		return
+	end
+	local frame = widgets.cash.frame
+	local stroke = widgets.cash.stroke
+	frame.BackgroundColor3 = Theme.Color.Amber
+	if stroke then
+		stroke.Color = Theme.Color.Amber
+		TweenService:Create(stroke, TweenInfo.new(Juice.durations.flash), { Color = Theme.Color.LineSoft }):Play()
+	end
+	TweenService:Create(frame, TweenInfo.new(Juice.durations.flash), { BackgroundColor3 = Theme.Color.PanelAlt }):Play()
+	if appRef and appRef.sound then
+		appRef.sound(Juice.cues.coin)
+	end
+	local reduced = appRef and appRef.state and appRef.state.settings and appRef.state.settings.reducedMotion
+	if reduced or not coinPool then
+		return
+	end
+	for index = 1, 3 do
+		flyCoin(coinPool:acquire(), (index - 1) * 0.07)
+	end
 end
 
 function HUD.toast(text, kind)
@@ -299,6 +374,29 @@ function HUD.init(app)
 	local toastLayout = UIBuild.list(toastHost, 6)
 	toastLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
 	toastLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+
+	-- Coin host and coin pool, built once at boot.
+	coinHost = UIBuild.new("Frame", {
+		Parent = root,
+		Name = "Coins",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+	})
+	coinPool = EffectPool.new("coin", Juice.limits.coin, function(index)
+		local coin = UIBuild.new("Frame", {
+			Parent = coinHost,
+			Name = "Coin" .. tostring(index),
+			BackgroundColor3 = Theme.Color.Amber,
+			BorderSizePixel = 0,
+			Size = UDim2.fromOffset(20, 20),
+			Visible = false,
+		})
+		UIBuild.corner(coin, UDim.new(1, 0))
+		UIBuild.stroke(coin, Theme.Color.AmberDim, 1)
+		return { frame = coin, token = 0 }
+	end)
+	app.ui.cashPill = widgets.cash.frame
+	app.ui.cashGain = HUD.flashCash
 
 	app.onState(HUD.update)
 

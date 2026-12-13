@@ -402,6 +402,20 @@ for _, id in ipairs(OutpostConfig.order) do
 	local big = Instance.new("Model")
 	local built = StationKit.Build(big, def, 4, CFrame.new(0, 0, 0))
 	check(#partsOf(built) <= 120, string.format("level 4 %s under 120 parts (got %d)", id, #partsOf(built)))
+	-- One running machine per station: the client animates this part on the
+	-- shared tick, and its cycle drops the dust puff.
+	local motions = 0
+	for _, descendant in ipairs(built:GetDescendants()) do
+		if descendant:IsA("BasePart") then
+			local kind = descendant:GetAttribute("MachineMotion")
+			if kind ~= nil then
+				motions = motions + 1
+				check(kind == "gear" or kind == "wheel" or kind == "hammer" or kind == "pulse",
+					"station " .. id .. " machine motion is a known kind (" .. tostring(kind) .. ")")
+			end
+		end
+	end
+	check(motions == 1, string.format("station %s has one running machine (got %d)", id, motions))
 end
 print("largest station model: " .. largestStation .. " parts")
 

@@ -148,8 +148,9 @@ tools/                            install_rojo.sh, verify_place.py, make_tests.p
    → Enable Studio Access to API Services* for DataStore to work in Studio.
 2. **DataStore**: the game uses `RelicRush_Profiles_v2`. No extra setup is needed on production, but
    check the DataStore limits for your player count.
-3. **Audio**: none exists in this build, so there are no audio assets or permissions to configure.
-   Region music and SFX are scheduled for M6.
+3. **Audio**: every cue uses a sound that ships inside the Roblox client (`rbxasset://sounds/...`),
+   so there is nothing to upload and no permission to configure. Sound has a mute toggle in
+   Settings, saved with the profile.
 4. **Monetization**: `PurchaseService.PRODUCTS` is empty on purpose. Create real developer products
    and fill that table with real IDs; until then every receipt returns `NotProcessedYet` and no
    Robux is taken.
@@ -165,6 +166,27 @@ tools/                            install_rojo.sh, verify_place.py, make_tests.p
 - Sell a find above $2,500 (confirm step), lock and unlock a relic.
 - Rejoin; confirm inventory, cash, research, settings and tutorial state.
 - Two players at once; confirm one claim belongs to one player.
+
+## Juice pass (feedback and motion)
+
+Feedback only: no rule, odd, price, relic table, save value, remote or HUD layout changed.
+
+| Effect | What happens | Budget |
+| --- | --- | --- |
+| Dig | One dirt puff and a short mound shake per round, a 12-segment progress ring around the mound, a sparkle burst at the finish | dust 16, sparks 24, ring 12 segments |
+| Loot | The relic rises out of the ground, spins in its rarity colour with a light, then flies to the player in 1.3 s. A tap skips it | relic 2 |
+| Rarity | Burst colour, 1-5 stars and one quiet cue per rarity | 3 cue steps |
+| Machines | One looping motion per station (gear spin, hammer pump, lamp pulse) and a dust puff at the end of each cycle | machine dust 8 |
+| Travel | Short fade and a region name card on arrival, under 1 s, plus a soft whoosh | UI only |
+| Counter | Coin pop and a gold flash on the cash counter when a sale pays | coin 6 |
+
+- One shared tick: `Controllers/Motion.lua` owns the only `Heartbeat` connection in the game. Every
+  motion registers a step there.
+- Every prop is built once at boot in a fixed pool (`Shared/EffectPool.lua`, caps in
+  `Shared/Juice.lua`). A full pool reuses the next item; it never builds one.
+- The client prints `[RelicRush Effects] boot: pools ... tick 1` on join.
+- `tools/check_wiring.py` proves the cap and the rule: each pool reads its cap from `Juice.limits`,
+  the caps total 57, and no `Instance.new` sits outside a boot-time builder.
 
 ## Known limits
 

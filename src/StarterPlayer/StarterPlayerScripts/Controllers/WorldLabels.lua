@@ -4,7 +4,7 @@
 -- hidden while a panel is open, and never allowed to sit on top of another
 -- label. No flat text in the air and no server-side billboards.
 local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
+local Motion = require(script.Parent.Motion)
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -190,7 +190,7 @@ function WorldLabels.init(app)
 			makeGui(instance)
 		end
 	end)
-	RunService.Heartbeat:Connect(function(delta)
+	Motion.every("worldLabels", function(delta)
 		elapsed = elapsed + delta
 		if elapsed < 0.12 then
 			return

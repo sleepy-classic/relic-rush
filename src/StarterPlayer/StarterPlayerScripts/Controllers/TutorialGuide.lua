@@ -4,7 +4,7 @@
 -- guide never covers the HUD and never blocks a tap.
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
+local Motion = require(script.Parent.Motion)
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -159,7 +159,7 @@ function TutorialGuide.init(app)
 	-- One bad frame must never repeat at frame rate: report each distinct
 	-- message once, then keep quiet.
 	local reported = {}
-	RunService.Heartbeat:Connect(function(delta)
+	Motion.every("tutorialGuide", function(delta)
 		elapsed = elapsed + delta
 		if elapsed < 0.1 then
 			return

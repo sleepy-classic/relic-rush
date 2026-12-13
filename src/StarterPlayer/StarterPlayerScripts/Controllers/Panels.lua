@@ -705,7 +705,7 @@ local function renderEquipment(state)
 					buy.Activated:Connect(function()
 						local ok = appRef.request("BuyEquipment", { id = def.id })
 						if ok and appRef.sound then
-							appRef.sound("upgrade")
+							appRef.sound("purchase")
 						end
 					end)
 				end
@@ -852,7 +852,10 @@ local function renderOutpost(state)
 				height = 38,
 			})
 			button.Activated:Connect(function()
-				appRef.request("BuyStation", { id = def.id })
+				local ok = appRef.request("BuyStation", { id = def.id })
+				if ok and appRef.sound then
+					appRef.sound("purchase")
+				end
 			end)
 		else
 			UIBuild.chip(row, "Max", Theme.Color.TealDim, {
@@ -1496,7 +1499,10 @@ local function renderProfile(state)
 				textSize = 11,
 			})
 			confirm.Activated:Connect(function()
-				appRef.request("Prestige", { command = "confirm" })
+				local ok = appRef.request("Prestige", { command = "confirm" })
+				if ok and appRef.sound then
+					appRef.sound("prestige")
+				end
 				prestigePreview = nil
 				renderProfile(appRef.state)
 			end)

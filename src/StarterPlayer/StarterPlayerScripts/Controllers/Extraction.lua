@@ -14,11 +14,15 @@ local Families = require(ReplicatedStorage.DataDefinitions.Families)
 local SiteTypes = require(ReplicatedStorage.DataDefinitions.SiteTypes)
 local Valuation = require(ReplicatedStorage.Shared.Valuation)
 local Balance = require(ReplicatedStorage.Config.Balance)
+local Juice = require(ReplicatedStorage.Shared.Juice)
+local Effects = require(script.Parent.Effects)
 
 local Extraction = {}
 
 local appRef = nil
 local gui = nil
+local card = nil
+local lootSerial = 0
 local widgets = {}
 local phase = "idle"
 local roundData = nil
@@ -39,6 +43,13 @@ local function setPhase(next)
 	widgets.choiceRow.Visible = next == "choose"
 	widgets.tap.Visible = next == "play"
 	widgets.hint.Visible = next == "play"
+	-- During the loot moment the card hides, so the relic is seen in the world.
+	if card then
+		card.Visible = next ~= "loot"
+	end
+	if widgets.skipLoot then
+		widgets.skipLoot.Visible = next == "loot"
+	end
 end
 
 local function updatePips()
@@ -102,6 +113,7 @@ local function feedbackFor(result)
 		if appRef.sound then
 			appRef.sound("hit")
 		end
+		Effects.digHit(activeSite, result.roundsDone, result.rounds)
 	else
 		widgets.feedback.Text = "MISSED THE WINDOW"
 		widgets.feedback.TextColor3 = Theme.Color.Danger
@@ -162,10 +174,13 @@ function showChoice(data)
 	widgets.feedback.TextColor3 = Theme.Color.TextMuted
 end
 
+-- Declared before finish uses it: the loot moment is defined below.
+local startLoot = nil
+
 local function finish()
 	local ok, data = appRef.request("Finish")
 	if ok and data then
-		reveal(data)
+		startLoot(data)
 	end
 end
 
@@ -176,6 +191,35 @@ local function careful()
 	elseif data and data.error then
 		widgets.careful.Visible = false
 	end
+end
+
+-- The loot moment: the relic rises out of the ground, spins in the rarity
+-- colour, then flies to the player. A tap skips straight to the card.
+startLoot = function(data)
+	lootSerial = lootSerial + 1
+	local serial = lootSerial
+	setPhase("loot")
+	local site = activeSite
+	local rarity = data.relic and data.relic.rarity
+	Effects.digEnd(site)
+	if appRef.sound then
+		appRef.sound(Juice.cues.digDone)
+	end
+	local reduced = appRef.state and appRef.state.settings and appRef.state.settings.reducedMotion
+	if reduced then
+		if appRef.sound then
+			appRef.sound(Juice.cueForRarity(rarity))
+		end
+		if serial == lootSerial and phase == "loot" then
+			reveal(data)
+		end
+		return
+	end
+	Effects.loot(site, rarity, function()
+		if serial == lootSerial and phase == "loot" then
+			reveal(data)
+		end
+	end)
 end
 
 local function rarityColor(rarityId)
@@ -229,9 +273,6 @@ function reveal(data)
 	widgets.sell.Text = "SELL"
 	confirmArmed = false
 	showRevealBars()
-	if appRef.sound then
-		appRef.sound("found")
-	end
 	-- Reveal flash. Reduced motion skips it completely.
 	local reduced = appRef.state and appRef.state.settings and appRef.state.settings.reducedMotion
 	if widgets.flash and not reduced then
@@ -243,9 +284,19 @@ end
 local function close()
 	gui.Enabled = false
 	appRef.modalBlocked = false
+	-- Drop any loot still in flight, so its callback cannot reopen the card.
+	lootSerial = lootSerial + 1
+	Effects.skipLoot()
+	Effects.digEnd(activeSite)
 	phase = "idle"
 	activeSite = nil
 	revealRelic = nil
+	if card then
+		card.Visible = true
+	end
+	if widgets.skipLoot then
+		widgets.skipLoot.Visible = false
+	end
 	if markerTween then
 		markerTween:Cancel()
 		markerTween = nil
@@ -282,6 +333,9 @@ local function decide(choice)
 		if appRef.sound then
 			appRef.sound("sell")
 		end
+		if appRef.ui.cashGain then
+			appRef.ui.cashGain(data.cash)
+		end
 	elseif choice == "research" then
 		appRef.toast("Studied for +" .. Util.formatNumber(data.research) .. " research.", "success")
 		if appRef.sound then
@@ -303,6 +357,10 @@ function Extraction.begin(data, site)
 	activeSite = site
 	gui.Enabled = true
 	appRef.modalBlocked = true
+	if appRef.sound then
+		appRef.sound(Juice.cues.dig)
+	end
+	Effects.digBegin(site)
 	local siteDef = site and SiteTypes.get(site.type)
 	widgets.siteLabel.Text = string.upper(siteDef and siteDef.name or "SITE")
 	widgets.revealFrame.Visible = false
@@ -331,10 +389,10 @@ function Extraction.init(app)
 		Size = UDim2.fromScale(1, 1),
 		Active = true,
 	})
-	local card = UIBuild.new("Frame", {
+	card = UIBuild.new("Frame", {
 		Parent = root,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -16),
 		Size = UDim2.new(0.96, 0, 1, -24),
 		BackgroundColor3 = Theme.Color.Panel,
 		BorderSizePixel = 0,
@@ -379,6 +437,20 @@ function Extraction.init(app)
 		Position = UDim2.new(0.6, 0, 0, 12),
 		Size = UDim2.new(0.26, 0, 0, 16),
 	})
+	-- Skip control for the loot moment. It sits outside the card, because the
+	-- card hides while the relic rises.
+	widgets.skipLoot = UIBuild.button(root, "TAP TO SKIP", {
+		style = "ghost",
+		size = UDim2.fromOffset(200, 56),
+		position = UDim2.new(0.5, -100, 1, -96),
+		height = 56,
+		textSize = 12,
+	})
+	widgets.skipLoot.Visible = false
+	widgets.skipLoot.Activated:Connect(function()
+		Effects.skipLoot()
+	end)
+
 	local abort = UIBuild.button(header, "ABORT", {
 		style = "ghost",
 		size = UDim2.fromOffset(64, 24),
@@ -703,6 +775,12 @@ function Extraction.init(app)
 
 	UserInputService.InputBegan:Connect(function(input, processed)
 		if processed or phase == "idle" then
+			return
+		end
+		if phase == "loot" then
+			if input.KeyCode == Enum.KeyCode.Space or input.KeyCode == Enum.KeyCode.Return or input.KeyCode == Enum.KeyCode.ButtonA then
+				Effects.skipLoot()
+			end
 			return
 		end
 		if phase ~= "play" then

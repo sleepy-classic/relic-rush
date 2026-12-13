@@ -297,6 +297,7 @@ function App.start()
 	local Audio = require(script.Parent.Audio)
 	local TextScale = require(script.Parent.TextScale)
 	local Atmosphere = require(script.Parent.Atmosphere)
+	local Effects = require(script.Parent.Effects)
 
 	-- The cover goes up first, so the empty sky is never visible.
 	Loading.init(App)
@@ -311,6 +312,7 @@ function App.start()
 	TutorialGuide.init(App)
 	CameraIntro.init(App)
 	Atmosphere.init(App)
+	Effects.init(App)
 
 	App.onState(function(state)
 		local scale = state.settings and state.settings.textScale
@@ -740,6 +742,900 @@ return CameraIntro
         </Item>
         <Item class="ModuleScript" referent="12">
           <Properties>
+            <string name="Name">Effects</string>
+            <string name="Source"><![CDATA[--!nocheck
+-- Effects: feedback and motion only. One shared tick (Motion) moves every
+-- effect, and every prop is built once into a fixed pool at boot, so the tick
+-- never creates an instance. Nothing here changes a rule, a price, an odd or a
+-- saved value.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
+
+local Theme = require(ReplicatedStorage.Shared.Theme)
+local Juice = require(ReplicatedStorage.Shared.Juice)
+local EffectPool = require(ReplicatedStorage.Shared.EffectPool)
+local UIBuild = require(ReplicatedStorage.UIAssets.UIBuild)
+local Regions = require(ReplicatedStorage.Config.Regions)
+local Rarities = require(ReplicatedStorage.DataDefinitions.Rarities)
+
+local Motion = require(script.Parent.Motion)
+
+local Effects = {}
+
+local appRef = nil
+local player = Players.LocalPlayer
+local started = false
+local folder = nil
+local pools = {}
+local now = 0
+local reducedMotion = false
+
+-- One dig ring at a time, one loot sequence at a time.
+local ringItem = nil
+local shake = nil
+local loot = nil
+
+-- Machines on the plots, found by the MachineMotion attribute the station kit
+-- writes. The list only changes when a plot is rebuilt.
+local machines = {}
+local machineBound = {}
+local lastMachineCue = 0
+
+-- Region arrival card.
+local fade = nil
+local card = nil
+local cardName = nil
+local cardSub = nil
+local cardToken = 0
+local lastRegion = nil
+
+-- Rarity badge that sits over the loot moment.
+local starPart = nil
+local starBillboard = nil
+local starLabel = nil
+local starSub = nil
+
+local function makePart(name, size, color, material, parent)
+	local instance = Instance.new("Part")
+	instance.Name = name
+	instance.Size = size
+	instance.Color = color
+	instance.Material = material
+	instance.Anchored = true
+	instance.CanCollide = false
+	instance.CanQuery = false
+	instance.CanTouch = false
+	instance.CastShadow = false
+	instance.Transparency = 1
+	instance.TopSurface = Enum.SurfaceType.Smooth
+	instance.BottomSurface = Enum.SurfaceType.Smooth
+	instance.Parent = parent or folder
+	return instance
+end
+
+-- ===== Pools ===============================================================
+
+local function dustFactory(index)
+	local puff = makePart("DustPuff", Vector3.new(1.6, 1.2, 1.6), Theme.Color.Base, Enum.Material.Ground)
+	puff.Shape = Enum.PartType.Ball
+	return {
+		part = puff,
+		start = 0,
+		from = Vector3.new(0, 0, 0),
+		size = 1.6,
+	}
+end
+
+local function sparkFactory(index)
+	local spark = makePart("SparkShard", Vector3.new(0.4, 0.4, 0.4), Theme.Color.Amber, Enum.Material.Neon)
+	return {
+		part = spark,
+		start = 0,
+		from = Vector3.new(0, 0, 0),
+		velocity = Vector3.new(0, 0, 0),
+	}
+end
+
+local function machineFactory(index)
+	local puff = makePart("MachineDust", Vector3.new(1.2, 0.9, 1.2), Theme.Color.Base, Enum.Material.Ground)
+	puff.Shape = Enum.PartType.Ball
+	return {
+		part = puff,
+		start = 0,
+		from = Vector3.new(0, 0, 0),
+		size = 1.2,
+	}
+end
+
+local function ringFactory(index)
+	local model = Instance.new("Model")
+	model.Name = "DigRing"
+	model.Parent = folder
+	local item = {
+		model = model,
+		segments = {},
+		lit = 0,
+		total = Juice.ring.segments,
+	}
+	for segment = 1, Juice.ring.segments do
+		local piece = makePart("RingSegment", Vector3.new(1.5, 0.2, 0.42), Theme.Color.Amber, Enum.Material.Neon, model)
+		item.segments[segment] = piece
+	end
+	return item
+end
+
+local function relicFactory(index)
+	local model = Instance.new("Model")
+	model.Name = "RelicShow"
+	model.Parent = folder
+	local core = makePart("Core", Vector3.new(1.4, 1.4, 1.4), Theme.Color.Amber, Enum.Material.Neon, model)
+	core.Shape = Enum.PartType.Ball
+	local band = makePart("Band", Vector3.new(2.4, 0.22, 2.4), Theme.Color.Amber, Enum.Material.Metal, model)
+	band.Shape = Enum.PartType.Cylinder
+	band.CFrame = CFrame.Angles(0, 0, math.rad(90))
+	local light = Instance.new("PointLight")
+	light.Name = "RelicLight"
+	light.Brightness = 1.4
+	light.Range = 16
+	light.Color = Theme.Color.Amber
+	light.Enabled = false
+	light.Parent = core
+	return {
+		model = model,
+		core = core,
+		band = band,
+		light = light,
+		angle = 0,
+	}
+end
+
+local function buildPools()
+	pools.dust = EffectPool.new("dust", Juice.limits.dust, dustFactory)
+	pools.sparks = EffectPool.new("sparks", Juice.limits.sparks, sparkFactory)
+	pools.machine = EffectPool.new("machine", Juice.limits.machine, machineFactory)
+	pools.ring = EffectPool.new("ring", Juice.limits.ring, ringFactory)
+	pools.relic = EffectPool.new("relic", Juice.limits.relic, relicFactory)
+end
+
+local function releaseAll()
+	for _, pool in pairs(pools) do
+		for _, item in ipairs(pool.items) do
+			if item.active then
+				pool:release(item)
+			end
+		end
+	end
+end
+
+-- ===== Small world effects =================================================
+
+local function puff(position, size)
+	local item = pools.dust:acquire()
+	if not item then
+		return
+	end
+	local part = item.part
+	item.start = now
+	item.from = position
+	item.size = size or 1.8
+	part.Size = Vector3.new(item.size, item.size * 0.7, item.size)
+	part.CFrame = CFrame.new(position.X, position.Y, position.Z)
+	part.Transparency = 0.25
+end
+
+local function machinePuff(position)
+	local item = pools.machine:acquire()
+	if not item then
+		return
+	end
+	local part = item.part
+	item.start = now
+	item.from = position
+	item.size = 1.4
+	part.Size = Vector3.new(item.size, item.size * 0.6, item.size)
+	part.CFrame = CFrame.new(position.X, position.Y + 0.4, position.Z)
+	part.Transparency = 0.2
+end
+
+local function burst(position, color, count)
+	local shards = math.clamp(count or 18, 6, Juice.limits.sparks)
+	for index = 1, shards do
+		local item = pools.sparks:acquire()
+		if item then
+			local angle = (index / shards) * math.pi * 2 + math.random() * 0.6
+			local speed = 6 + math.random() * 8
+			item.start = now
+			item.from = position
+			item.velocity = Vector3.new(math.cos(angle) * speed, 8 + math.random() * 6, math.sin(angle) * speed)
+			item.part.Color = color
+			item.part.Size = Vector3.new(0.42, 0.42, 0.42)
+			item.part.CFrame = CFrame.new(position.X, position.Y + 0.6, position.Z)
+			item.part.Transparency = 0.05
+		end
+	end
+end
+
+local function sitePosition(site)
+	local x = tonumber(site and site.x) or 0
+	local z = tonumber(site and site.z) or 0
+	local y = 0.4
+	local id = site and site.id
+	if id then
+		local sitesFolder = Workspace:FindFirstChild("DiscoverySites")
+		local model = sitesFolder and sitesFolder:FindFirstChild(id)
+		local base = model and model:FindFirstChild("Base")
+		if base then
+			local ok, position = pcall(function()
+				return base.Position
+			end)
+			if ok and position then
+				y = position.Y + 0.6
+			end
+		end
+	end
+	return Vector3.new(x, y, z)
+end
+
+local function playerTarget()
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart")
+	if root then
+		return root.Position + Vector3.new(0, 2, 0)
+	end
+	return nil
+end
+
+-- ===== Dig ring and mound shake ============================================
+
+local function showRing(site)
+	if not started then
+		return
+	end
+	local item = pools.ring:acquire()
+	if not item then
+		return
+	end
+	if ringItem and ringItem ~= item then
+		pools.ring:release(ringItem)
+	end
+	ringItem = item
+	local origin = sitePosition(site)
+	item.model.Parent = folder
+	local radius = Juice.ring.radius
+	for index, segment in ipairs(item.segments) do
+		local angle = (index / #item.segments) * math.pi * 2
+		segment.CFrame = CFrame.new(origin.X + math.cos(angle) * radius, origin.Y + Juice.ring.height, origin.Z + math.sin(angle) * radius)
+			* CFrame.Angles(0, -angle, 0)
+		segment.Transparency = 0.85
+	end
+	item.lit = 0
+	item.total = #item.segments
+	item.start = now
+end
+
+local function setRingProgress(round, rounds)
+	if not ringItem then
+		return
+	end
+	local total = math.max(1, tonumber(rounds) or ringItem.total)
+	local done = math.clamp(tonumber(round) or 0, 0, total)
+	ringItem.lit = math.floor(#ringItem.segments * (done / total) + 0.5)
+	ringItem.total = total
+end
+
+local function hideRing()
+	if not ringItem then
+		return
+	end
+	for _, segment in ipairs(ringItem.segments) do
+		segment.Transparency = 1
+	end
+	pools.ring:release(ringItem)
+	ringItem = nil
+end
+
+-- Declared before shakeSite uses it: the restore runs below.
+local releaseShake = nil
+
+local function shakeSite(site)
+	if reducedMotion or not site or not site.id then
+		return
+	end
+	-- Put any running shake back before a new one starts, so the parts never
+	-- drift away from their built position.
+	releaseShake()
+	local sitesFolder = Workspace:FindFirstChild("DiscoverySites")
+	local model = sitesFolder and sitesFolder:FindFirstChild(site.id)
+	if not model then
+		return
+	end
+	local cache = {}
+	local count = 0
+	for _, child in ipairs(model:GetChildren()) do
+		if child:IsA("BasePart") and child.Anchored and count < 6 then
+			count = count + 1
+			cache[count] = { part = child, base = child.CFrame }
+		end
+	end
+	if count == 0 then
+		return
+	end
+	shake = { parts = cache, start = now, duration = Juice.durations.shake }
+end
+
+releaseShake = function()
+	if not shake then
+		return
+	end
+	for _, entry in ipairs(shake.parts) do
+		if entry.part and entry.part.Parent then
+			entry.part.CFrame = entry.base
+		end
+	end
+	shake = nil
+end
+
+-- ===== Machines ============================================================
+
+local function bindMachine(instance)
+	if machineBound[instance] or #machines >= Juice.machineBind then
+		return
+	end
+	local kind = instance:GetAttribute("MachineMotion")
+	if type(kind) ~= "string" or not Juice.machine[kind] then
+		return
+	end
+	local ok, quality = pcall(function()
+		return {
+			position = instance.Position,
+			cframe = instance.CFrame,
+			color = instance.Color,
+			transparency = instance.Transparency,
+		}
+	end)
+	if not ok or not quality.position then
+		return
+	end
+	local def = Juice.machine[kind]
+	machineBound[instance] = true
+	table.insert(machines, {
+		part = instance,
+		motion = kind,
+		base = quality.cframe,
+		position = quality.position,
+		color = quality.color,
+		transparency = quality.transparency,
+		angle = 0,
+		cycle = def.cycle,
+		speed = def.speed,
+		nextCycle = now + def.cycle * (0.4 + math.random() * 0.6),
+	})
+end
+
+local function scanMachines()
+	local templates = Workspace:FindFirstChild("OutpostTemplates")
+	if not templates then
+		return
+	end
+	for _, descendant in ipairs(templates:GetDescendants()) do
+		if descendant:IsA("BasePart") and descendant:GetAttribute("MachineMotion") then
+			bindMachine(descendant)
+		end
+	end
+end
+
+-- ===== Loot moment =========================================================
+
+local function hideStars()
+	if starBillboard then
+		starBillboard.Enabled = false
+	end
+	if starPart then
+		starPart.Transparency = 1
+	end
+end
+
+local function showStars(position, rarityId, color)
+	if not starBillboard then
+		return
+	end
+	local def = Rarities.get(rarityId)
+	local stars = Juice.starsFor(rarityId)
+	starLabel.Text = string.rep("★", stars)
+	starLabel.TextColor3 = color
+	starSub.Text = string.upper((def and def.name) or tostring(rarityId or "relic"))
+	starSub.TextColor3 = color
+	starPart.CFrame = CFrame.new(position.X, position.Y + 4.6, position.Z)
+	starPart.Transparency = 1
+	starBillboard.Enabled = true
+end
+
+local function endLoot(fireCallback)
+	if not loot then
+		return
+	end
+	local item = loot.item
+	local callback = loot.onDone
+	loot = nil
+	if item then
+		item.model:PivotTo(CFrame.new(0, -60, 0))
+		item.light.Enabled = false
+		pools.relic:release(item)
+	end
+	hideStars()
+	if fireCallback and callback then
+		task.defer(callback)
+	end
+end
+
+local function updateLoot(dt, elapsed)
+	if not loot then
+		return
+	end
+	local item = loot.item
+	local age = elapsed - loot.start
+	local rise = Juice.loot.rise
+	local flyStart = Juice.loot.rise + Juice.loot.hold
+	local total = Juice.lootSeconds()
+	local origin = loot.origin
+
+	if not loot.stars and age >= rise then
+		-- The rarity moment: stars, a burst in the rarity colour, a short cue.
+		loot.stars = true
+		burst(origin + Vector3.new(0, 2.2, 0), loot.color, 10 + Juice.starsFor(loot.rarity) * 3)
+		showStars(origin, loot.rarity, loot.color)
+		if appRef and appRef.sound then
+			appRef.sound(Juice.cueForRarity(loot.rarity))
+		end
+	end
+
+	if age < rise then
+		local t = age / rise
+		local y = origin.Y + 0.3 + t * 3.0
+		item.angle = item.angle + dt * 7
+		item.model:PivotTo(CFrame.new(origin.X, y, origin.Z) * CFrame.Angles(math.rad(16), item.angle, 0))
+	elseif age < flyStart then
+		item.angle = item.angle + dt * 9
+		item.model:PivotTo(CFrame.new(origin.X, origin.Y + 3.3, origin.Z) * CFrame.Angles(math.rad(16), item.angle, 0))
+	else
+		local target = playerTarget() or (origin + Vector3.new(0, 6, 0))
+		local t = math.clamp((age - flyStart) / math.max(0.01, total - flyStart), 0, 1)
+		local eased = t * t
+		local from = Vector3.new(origin.X, origin.Y + 3.3, origin.Z)
+		local position = from:Lerp(target, eased)
+		item.angle = item.angle + dt * 12
+		item.model:PivotTo(CFrame.new(position) * CFrame.Angles(math.rad(16), item.angle, 0))
+	end
+	if age >= total then
+		endLoot(false)
+	end
+end
+
+local function startLoot(site, rarityId, onDone)
+	if not started then
+		if onDone then
+			task.defer(onDone)
+		end
+		return
+	end
+	endLoot(false)
+	local item = pools.relic:acquire()
+	if not item then
+		if onDone then
+			task.defer(onDone)
+		end
+		return
+	end
+	local def = Rarities.get(rarityId)
+	local color = (def and def.color) or Theme.Color.Amber
+	local origin = sitePosition(site)
+	item.core.Color = color
+	item.band.Color = color
+	item.light.Color = color
+	item.light.Enabled = true
+	item.angle = 0
+	item.model:PivotTo(CFrame.new(origin.X, origin.Y + 0.3, origin.Z))
+	loot = {
+		item = item,
+		origin = origin,
+		start = now,
+		onDone = onDone,
+		rarity = rarityId,
+		color = color,
+		stars = false,
+	}
+	-- The site finishes: a sparkle burst where the relic was buried.
+	burst(origin + Vector3.new(0, 1.2, 0), color, 10 + Juice.starsFor(rarityId) * 3)
+end
+
+-- ===== Region arrival ======================================================
+
+local function playRegionCard(regionId)
+	local def = Regions.get(regionId)
+	if not def then
+		return
+	end
+	local name = string.upper(def.name)
+	if reducedMotion then
+		cardName.Text = name
+		cardSub.Text = "REGION"
+		card.Visible = true
+		fade.BackgroundTransparency = 0.45
+		task.delay(Juice.region.hold, function()
+			card.Visible = false
+			fade.BackgroundTransparency = 1
+		end)
+		return
+	end
+	cardToken = cardToken + 1
+	local token = cardToken
+	cardName.Text = name
+	cardSub.Text = "REGION"
+	card.Visible = true
+	card.BackgroundTransparency = 0.08
+	cardName.TextTransparency = 0
+	cardSub.TextTransparency = 0.1
+	fade.BackgroundTransparency = 1
+	TweenService:Create(fade, TweenInfo.new(Juice.region.fadeIn), { BackgroundTransparency = 0.25 }):Play()
+	task.delay(Juice.region.fadeIn + Juice.region.hold, function()
+		if cardToken ~= token then
+			return
+		end
+		TweenService:Create(fade, TweenInfo.new(Juice.region.fadeOut), { BackgroundTransparency = 1 }):Play()
+		TweenService:Create(card, TweenInfo.new(Juice.region.fadeOut), { BackgroundTransparency = 1 }):Play()
+		TweenService:Create(cardName, TweenInfo.new(Juice.region.fadeOut), { TextTransparency = 1 }):Play()
+		TweenService:Create(cardSub, TweenInfo.new(Juice.region.fadeOut), { TextTransparency = 1 }):Play()
+		task.delay(Juice.region.fadeOut, function()
+			if cardToken == token then
+				card.Visible = false
+			end
+		end)
+	end)
+end
+
+-- ===== The one tick ========================================================
+
+local function updateDust(dt, elapsed)
+	for _, item in ipairs(pools.dust.items) do
+		if item.active then
+			local age = elapsed - item.start
+			local life = Juice.durations.dust
+			if age >= life then
+				item.part.Transparency = 1
+				pools.dust:release(item)
+			else
+				local t = age / life
+				local size = item.size * (1 + t * 1.5)
+				item.part.Size = Vector3.new(size, size * 0.7, size)
+				item.part.Transparency = 0.25 + t * 0.7
+				item.part.CFrame = CFrame.new(item.from.X, item.from.Y + t * 0.9, item.from.Z)
+			end
+		end
+	end
+end
+
+local function updateMachineDust(dt, elapsed)
+	for _, item in ipairs(pools.machine.items) do
+		if item.active then
+			local age = elapsed - item.start
+			local life = Juice.durations.machinePuff
+			if age >= life then
+				item.part.Transparency = 1
+				pools.machine:release(item)
+			else
+				local t = age / life
+				local size = item.size * (1 + t)
+				item.part.Size = Vector3.new(size, size * 0.55, size)
+				item.part.Transparency = 0.2 + t * 0.75
+				item.part.CFrame = CFrame.new(item.from.X, item.from.Y + 0.4 + t * 0.7, item.from.Z)
+			end
+		end
+	end
+end
+
+local function updateSparks(dt, elapsed)
+	for _, item in ipairs(pools.sparks.items) do
+		if item.active then
+			local age = elapsed - item.start
+			local life = Juice.durations.spark
+			if age >= life then
+				item.part.Transparency = 1
+				pools.sparks:release(item)
+			else
+				local t = age / life
+				local gravity = -16 * age * age * 0.5
+				local position = item.from + item.velocity * age + Vector3.new(0, gravity, 0)
+				item.part.CFrame = CFrame.new(position)
+				item.part.Transparency = 0.05 + t * 0.9
+			end
+		end
+	end
+end
+
+local function updateRing(dt, elapsed)
+	if not ringItem then
+		return
+	end
+	for index, segment in ipairs(ringItem.segments) do
+		local lit = index <= ringItem.lit
+		segment.Transparency = lit and 0.05 or 0.82
+		segment.Color = lit and Theme.Color.Amber or Theme.Color.Teal
+	end
+end
+
+local function updateShake(dt, elapsed)
+	if not shake then
+		return
+	end
+	local age = elapsed - shake.start
+	if age >= shake.duration then
+		releaseShake()
+		return
+	end
+	local t = age / shake.duration
+	local strength = (1 - t) * 0.18
+	local offset = math.sin(age * 46) * strength
+	for _, entry in ipairs(shake.parts) do
+		if entry.part and entry.part.Parent then
+			entry.part.CFrame = entry.base * CFrame.new(offset, 0, offset * 0.6)
+		end
+	end
+end
+
+local function updateMachines(dt, elapsed)
+	local camera = Workspace.CurrentCamera
+	for index = #machines, 1, -1 do
+		local machine = machines[index]
+		local part = machine.part
+		if not part or not part.Parent then
+			-- A rebuilt plot leaves old parts behind: drop them from the list.
+			if part then
+				machineBound[part] = nil
+			end
+			table.remove(machines, index)
+		else
+			local motion = machine.motion
+			if motion == "gear" or motion == "wheel" then
+				machine.angle = (machine.angle + dt * machine.speed) % (math.pi * 2)
+				part.CFrame = machine.base * CFrame.Angles(machine.angle, 0, 0)
+			elseif motion == "hammer" then
+				local phase = (elapsed / machine.cycle) % 1
+				local lift = math.max(0, math.sin(phase * math.pi * 2)) * 0.3
+				part.CFrame = machine.base * CFrame.new(0, lift, 0)
+			elseif motion == "pulse" then
+				local phase = (elapsed / machine.cycle) % 1
+				local glow = 0.5 + 0.5 * math.sin(phase * math.pi * 2)
+				part.Color = machine.color:Lerp(Color3.new(1, 0.93, 0.8), glow * 0.5)
+			end
+			if elapsed >= machine.nextCycle then
+				machine.nextCycle = elapsed + machine.cycle
+				local position = machine.position
+				if camera and position then
+					local eye = camera.CFrame.Position
+					local dx, dz = position.X - eye.X, position.Z - eye.Z
+					if dx * dx + dz * dz < Juice.machineCueRange * Juice.machineCueRange then
+						machinePuff(position)
+						if appRef and appRef.sound and elapsed - lastMachineCue > Juice.machineCueSeconds then
+							lastMachineCue = elapsed
+							appRef.sound(Juice.cues.machine)
+						end
+					end
+				end
+			end
+		end
+	end
+end
+
+local function update(dt, elapsed)
+	now = elapsed
+	updateDust(dt, elapsed)
+	updateMachineDust(dt, elapsed)
+	updateSparks(dt, elapsed)
+	updateRing(dt, elapsed)
+	updateShake(dt, elapsed)
+	updateMachines(dt, elapsed)
+	updateLoot(dt, elapsed)
+end
+
+-- ===== Public API ==========================================================
+
+function Effects.digBegin(site)
+	if not started then
+		return
+	end
+	hideStars()
+	showRing(site)
+end
+
+function Effects.digHit(site, round, rounds)
+	if not started then
+		return
+	end
+	setRingProgress(round, rounds)
+	if reducedMotion then
+		return
+	end
+	local position = sitePosition(site)
+	puff(position + Vector3.new(0, 0.2, 0), 1.8)
+	shakeSite(site)
+end
+
+function Effects.digEnd(site)
+	hideRing()
+	releaseShake()
+end
+
+function Effects.loot(site, rarityId, onDone)
+	startLoot(site, rarityId, onDone)
+end
+
+function Effects.skipLoot()
+	if loot then
+		endLoot(true)
+	end
+end
+
+function Effects.machineCount()
+	return #machines
+end
+
+function Effects.status()
+	local status = { tick = Motion.status().steps, machines = #machines }
+	for name, pool in pairs(pools) do
+		status[name] = pool.created
+	end
+	return status
+end
+
+function Effects.init(app)
+	if started then
+		return
+	end
+	started = true
+	appRef = app
+
+	folder = Instance.new("Folder")
+	folder.Name = "RelicRushEffects"
+	folder.Parent = Workspace
+
+	buildPools()
+
+	-- Rarity badge, built once and reused for every find.
+	starPart = makePart("RarityBadge", Vector3.new(1, 1, 1), Theme.Color.Amber, Enum.Material.SmoothPlastic)
+	starBillboard = Instance.new("BillboardGui")
+	starBillboard.Name = "RarityBadge"
+	starBillboard.Size = UDim2.fromOffset(240, 58)
+	starBillboard.MaxDistance = 80
+	starBillboard.LightInfluence = 0
+	starBillboard.Enabled = false
+	starBillboard.Parent = starPart
+	starLabel = UIBuild.text({
+		Parent = starBillboard,
+		Text = "★",
+		Font = Theme.Font.Display,
+		TextSize = 22,
+		TextColor3 = Theme.Color.Amber,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Size = UDim2.new(1, 0, 0, 30),
+	})
+	starSub = UIBuild.text({
+		Parent = starBillboard,
+		Text = "",
+		Font = Theme.Font.Body,
+		TextSize = 10,
+		TextColor3 = Theme.Color.Amber,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Position = UDim2.fromOffset(0, 30),
+		Size = UDim2.new(1, 0, 0, 16),
+	})
+
+	-- Region card and fade.
+	local gui = app.ensureGui("JuiceUI", 30, "Effects")
+	gui.Enabled = true
+	local root = UIBuild.new("Frame", {
+		Parent = gui,
+		Name = "Root",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+	})
+	fade = UIBuild.new("Frame", {
+		Parent = root,
+		Name = "Fade",
+		BackgroundColor3 = Theme.Color.Void,
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Size = UDim2.fromScale(1, 1),
+	})
+	card = UIBuild.new("Frame", {
+		Parent = root,
+		Name = "RegionCard",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.4),
+		Size = UDim2.new(0, 300, 0, 74),
+		BackgroundColor3 = Theme.Color.Base,
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Visible = false,
+	})
+	UIBuild.corner(card, Theme.Radius.Card)
+	UIBuild.stroke(card, Theme.Color.Amber, 1)
+	cardName = UIBuild.text({
+		Parent = card,
+		Text = "",
+		Font = Theme.Font.Display,
+		TextSize = 24,
+		TextColor3 = Theme.Color.Text,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Position = UDim2.fromOffset(0, 8),
+		Size = UDim2.new(1, 0, 0, 32),
+	})
+	cardSub = UIBuild.text({
+		Parent = card,
+		Text = "REGION",
+		TextSize = 10,
+		TextColor3 = Theme.Color.TextMuted,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Position = UDim2.fromOffset(0, 42),
+		Size = UDim2.new(1, 0, 0, 16),
+	})
+
+	scanMachines()
+	local templates = Workspace:FindFirstChild("OutpostTemplates")
+	if templates then
+		templates.DescendantAdded:Connect(function(descendant)
+			task.defer(function()
+				if descendant:IsA("BasePart") and descendant.Parent then
+					bindMachine(descendant)
+				end
+			end)
+		end)
+	end
+
+	Motion.every("effects", update)
+	Motion.start()
+
+	app.onState(function(state)
+		reducedMotion = state and state.settings and state.settings.reducedMotion == true
+		local regionId = state and state.region
+		if regionId and regionId ~= lastRegion then
+			local first = lastRegion == nil
+			lastRegion = regionId
+			if not first and appRef.sound then
+				appRef.sound(Juice.cues.travel)
+			end
+			if not first then
+				playRegionCard(regionId)
+			end
+		end
+	end)
+
+	local status = Effects.status()
+	print(string.format(
+		"[RelicRush Effects] boot: pools dust %d, sparks %d, machine %d, ring %d, relic %d, coin %d, tick 1",
+		status.dust or 0,
+		status.sparks or 0,
+		status.machine or 0,
+		status.ring or 0,
+		status.relic or 0,
+		Juice.limits.coin
+	))
+end
+
+function Effects.release()
+	releaseAll()
+	hideRing()
+	releaseShake()
+	hideStars()
+end
+
+return Effects
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="13">
+          <Properties>
             <string name="Name">Extraction</string>
             <string name="Source"><![CDATA[--!nocheck
 -- Extraction: the timing minigame, careful choice and the reveal/decision card.
@@ -757,11 +1653,15 @@ local Families = require(ReplicatedStorage.DataDefinitions.Families)
 local SiteTypes = require(ReplicatedStorage.DataDefinitions.SiteTypes)
 local Valuation = require(ReplicatedStorage.Shared.Valuation)
 local Balance = require(ReplicatedStorage.Config.Balance)
+local Juice = require(ReplicatedStorage.Shared.Juice)
+local Effects = require(script.Parent.Effects)
 
 local Extraction = {}
 
 local appRef = nil
 local gui = nil
+local card = nil
+local lootSerial = 0
 local widgets = {}
 local phase = "idle"
 local roundData = nil
@@ -782,6 +1682,13 @@ local function setPhase(next)
 	widgets.choiceRow.Visible = next == "choose"
 	widgets.tap.Visible = next == "play"
 	widgets.hint.Visible = next == "play"
+	-- During the loot moment the card hides, so the relic is seen in the world.
+	if card then
+		card.Visible = next ~= "loot"
+	end
+	if widgets.skipLoot then
+		widgets.skipLoot.Visible = next == "loot"
+	end
 end
 
 local function updatePips()
@@ -845,6 +1752,7 @@ local function feedbackFor(result)
 		if appRef.sound then
 			appRef.sound("hit")
 		end
+		Effects.digHit(activeSite, result.roundsDone, result.rounds)
 	else
 		widgets.feedback.Text = "MISSED THE WINDOW"
 		widgets.feedback.TextColor3 = Theme.Color.Danger
@@ -905,10 +1813,13 @@ function showChoice(data)
 	widgets.feedback.TextColor3 = Theme.Color.TextMuted
 end
 
+-- Declared before finish uses it: the loot moment is defined below.
+local startLoot = nil
+
 local function finish()
 	local ok, data = appRef.request("Finish")
 	if ok and data then
-		reveal(data)
+		startLoot(data)
 	end
 end
 
@@ -919,6 +1830,35 @@ local function careful()
 	elseif data and data.error then
 		widgets.careful.Visible = false
 	end
+end
+
+-- The loot moment: the relic rises out of the ground, spins in the rarity
+-- colour, then flies to the player. A tap skips straight to the card.
+startLoot = function(data)
+	lootSerial = lootSerial + 1
+	local serial = lootSerial
+	setPhase("loot")
+	local site = activeSite
+	local rarity = data.relic and data.relic.rarity
+	Effects.digEnd(site)
+	if appRef.sound then
+		appRef.sound(Juice.cues.digDone)
+	end
+	local reduced = appRef.state and appRef.state.settings and appRef.state.settings.reducedMotion
+	if reduced then
+		if appRef.sound then
+			appRef.sound(Juice.cueForRarity(rarity))
+		end
+		if serial == lootSerial and phase == "loot" then
+			reveal(data)
+		end
+		return
+	end
+	Effects.loot(site, rarity, function()
+		if serial == lootSerial and phase == "loot" then
+			reveal(data)
+		end
+	end)
 end
 
 local function rarityColor(rarityId)
@@ -972,9 +1912,6 @@ function reveal(data)
 	widgets.sell.Text = "SELL"
 	confirmArmed = false
 	showRevealBars()
-	if appRef.sound then
-		appRef.sound("found")
-	end
 	-- Reveal flash. Reduced motion skips it completely.
 	local reduced = appRef.state and appRef.state.settings and appRef.state.settings.reducedMotion
 	if widgets.flash and not reduced then
@@ -986,9 +1923,19 @@ end
 local function close()
 	gui.Enabled = false
 	appRef.modalBlocked = false
+	-- Drop any loot still in flight, so its callback cannot reopen the card.
+	lootSerial = lootSerial + 1
+	Effects.skipLoot()
+	Effects.digEnd(activeSite)
 	phase = "idle"
 	activeSite = nil
 	revealRelic = nil
+	if card then
+		card.Visible = true
+	end
+	if widgets.skipLoot then
+		widgets.skipLoot.Visible = false
+	end
 	if markerTween then
 		markerTween:Cancel()
 		markerTween = nil
@@ -1025,6 +1972,9 @@ local function decide(choice)
 		if appRef.sound then
 			appRef.sound("sell")
 		end
+		if appRef.ui.cashGain then
+			appRef.ui.cashGain(data.cash)
+		end
 	elseif choice == "research" then
 		appRef.toast("Studied for +" .. Util.formatNumber(data.research) .. " research.", "success")
 		if appRef.sound then
@@ -1046,6 +1996,10 @@ function Extraction.begin(data, site)
 	activeSite = site
 	gui.Enabled = true
 	appRef.modalBlocked = true
+	if appRef.sound then
+		appRef.sound(Juice.cues.dig)
+	end
+	Effects.digBegin(site)
 	local siteDef = site and SiteTypes.get(site.type)
 	widgets.siteLabel.Text = string.upper(siteDef and siteDef.name or "SITE")
 	widgets.revealFrame.Visible = false
@@ -1074,10 +2028,10 @@ function Extraction.init(app)
 		Size = UDim2.fromScale(1, 1),
 		Active = true,
 	})
-	local card = UIBuild.new("Frame", {
+	card = UIBuild.new("Frame", {
 		Parent = root,
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -16),
 		Size = UDim2.new(0.96, 0, 1, -24),
 		BackgroundColor3 = Theme.Color.Panel,
 		BorderSizePixel = 0,
@@ -1122,6 +2076,20 @@ function Extraction.init(app)
 		Position = UDim2.new(0.6, 0, 0, 12),
 		Size = UDim2.new(0.26, 0, 0, 16),
 	})
+	-- Skip control for the loot moment. It sits outside the card, because the
+	-- card hides while the relic rises.
+	widgets.skipLoot = UIBuild.button(root, "TAP TO SKIP", {
+		style = "ghost",
+		size = UDim2.fromOffset(200, 56),
+		position = UDim2.new(0.5, -100, 1, -96),
+		height = 56,
+		textSize = 12,
+	})
+	widgets.skipLoot.Visible = false
+	widgets.skipLoot.Activated:Connect(function()
+		Effects.skipLoot()
+	end)
+
 	local abort = UIBuild.button(header, "ABORT", {
 		style = "ghost",
 		size = UDim2.fromOffset(64, 24),
@@ -1448,6 +2416,12 @@ function Extraction.init(app)
 		if processed or phase == "idle" then
 			return
 		end
+		if phase == "loot" then
+			if input.KeyCode == Enum.KeyCode.Space or input.KeyCode == Enum.KeyCode.Return or input.KeyCode == Enum.KeyCode.ButtonA then
+				Effects.skipLoot()
+			end
+			return
+		end
 		if phase ~= "play" then
 			return
 		end
@@ -1469,7 +2443,7 @@ return Extraction
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="13">
+        <Item class="ModuleScript" referent="14">
           <Properties>
             <string name="Name">HUD</string>
             <string name="Source"><![CDATA[--!nocheck
@@ -1482,6 +2456,8 @@ local UIBuild = require(ReplicatedStorage.UIAssets.UIBuild)
 local Util = require(ReplicatedStorage.Shared.Util)
 local Regions = require(ReplicatedStorage.Config.Regions)
 local Tutorial = require(ReplicatedStorage.Config.Tutorial)
+local Juice = require(ReplicatedStorage.Shared.Juice)
+local EffectPool = require(ReplicatedStorage.Shared.EffectPool)
 
 local HUD = {}
 
@@ -1489,6 +2465,9 @@ local appRef = nil
 local widgets = {}
 local toasts = {}
 local toastHost = nil
+-- Coin pop: six frames built once, flown to the cash counter on a sale.
+local coinHost = nil
+local coinPool = nil
 -- Declared before HUD.init uses it: a local function declared below would be a
 -- nil global at the call site.
 local renderStatus = nil
@@ -1514,7 +2493,7 @@ local function pill(parent, caption, accent, width, order)
 		ClipsDescendants = true,
 	})
 	UIBuild.corner(frame, Theme.Radius.Small)
-	UIBuild.stroke(frame, Theme.Color.LineSoft, 1)
+	local frameStroke = UIBuild.stroke(frame, Theme.Color.LineSoft, 1)
 	UIBuild.new("Frame", {
 		Parent = frame,
 		BackgroundColor3 = accent,
@@ -1540,7 +2519,77 @@ local function pill(parent, caption, accent, width, order)
 		Size = UDim2.new(1, -12, 0, 22),
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	})
-	return { frame = frame, value = valueLabel, caption = captionLabel }
+	return { frame = frame, value = valueLabel, caption = captionLabel, stroke = frameStroke }
+end
+
+-- One coin flies from the bottom of the screen to the cash counter. The coin
+-- is taken from the pool, so a burst of sales never builds a new frame.
+local function flyCoin(item, delay)
+	if not item or not coinHost then
+		return
+	end
+	item.token = (item.token or 0) + 1
+	local token = item.token
+	item.frame.Visible = false
+	task.delay(delay, function()
+		if item.token ~= token or not item.frame.Parent then
+			return
+		end
+		local pill = widgets.cash and widgets.cash.frame
+		if not pill then
+			coinPool:release(item)
+			return
+		end
+		local hostAt = coinHost.AbsolutePosition
+		local hostSize = coinHost.AbsoluteSize
+		local target = pill.AbsolutePosition - hostAt
+		local targetSize = pill.AbsoluteSize
+		local fromX = hostSize.X * 0.5 - 10 + math.random(-26, 26)
+		local fromY = hostSize.Y - 110
+		local toX = target.X + targetSize.X * 0.7 - 10
+		local toY = target.Y + targetSize.Y * 0.5 - 10
+		item.frame.Position = UDim2.fromOffset(fromX, fromY)
+		item.frame.BackgroundTransparency = 0
+		item.frame.Visible = true
+		local info = TweenInfo.new(Juice.durations.coin, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		TweenService:Create(item.frame, info, {
+			Position = UDim2.fromOffset(toX, toY),
+			BackgroundTransparency = 0.15,
+		}):Play()
+		task.delay(Juice.durations.coin, function()
+			if item.token ~= token then
+				return
+			end
+			item.frame.Visible = false
+			coinPool:release(item)
+		end)
+	end)
+end
+
+-- A sale pays: gold flash on the counter and three coins. The flash is the
+-- same gold as the sale card, and it fades back to the normal counter.
+function HUD.flashCash(amount)
+	if not widgets.cash then
+		return
+	end
+	local frame = widgets.cash.frame
+	local stroke = widgets.cash.stroke
+	frame.BackgroundColor3 = Theme.Color.Amber
+	if stroke then
+		stroke.Color = Theme.Color.Amber
+		TweenService:Create(stroke, TweenInfo.new(Juice.durations.flash), { Color = Theme.Color.LineSoft }):Play()
+	end
+	TweenService:Create(frame, TweenInfo.new(Juice.durations.flash), { BackgroundColor3 = Theme.Color.PanelAlt }):Play()
+	if appRef and appRef.sound then
+		appRef.sound(Juice.cues.coin)
+	end
+	local reduced = appRef and appRef.state and appRef.state.settings and appRef.state.settings.reducedMotion
+	if reduced or not coinPool then
+		return
+	end
+	for index = 1, 3 do
+		flyCoin(coinPool:acquire(), (index - 1) * 0.07)
+	end
 end
 
 function HUD.toast(text, kind)
@@ -1774,6 +2823,29 @@ function HUD.init(app)
 	toastLayout.VerticalAlignment = Enum.VerticalAlignment.Bottom
 	toastLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
 
+	-- Coin host and coin pool, built once at boot.
+	coinHost = UIBuild.new("Frame", {
+		Parent = root,
+		Name = "Coins",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+	})
+	coinPool = EffectPool.new("coin", Juice.limits.coin, function(index)
+		local coin = UIBuild.new("Frame", {
+			Parent = coinHost,
+			Name = "Coin" .. tostring(index),
+			BackgroundColor3 = Theme.Color.Amber,
+			BorderSizePixel = 0,
+			Size = UDim2.fromOffset(20, 20),
+			Visible = false,
+		})
+		UIBuild.corner(coin, UDim.new(1, 0))
+		UIBuild.stroke(coin, Theme.Color.AmberDim, 1)
+		return { frame = coin, token = 0 }
+	end)
+	app.ui.cashPill = widgets.cash.frame
+	app.ui.cashGain = HUD.flashCash
+
 	app.onState(HUD.update)
 
 	-- One string rebuild a second keeps the event countdown honest without any
@@ -1880,7 +2952,7 @@ return HUD
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="14">
+        <Item class="ModuleScript" referent="15">
           <Properties>
             <string name="Name">Loading</string>
             <string name="Source"><![CDATA[--!nocheck
@@ -2004,7 +3076,86 @@ return Loading
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="15">
+        <Item class="ModuleScript" referent="16">
+          <Properties>
+            <string name="Name">Motion</string>
+            <string name="Source"><![CDATA[--!nocheck
+-- Motion: the one shared tick. Every moving effect registers a step here and
+-- this file owns the only Heartbeat connection used for motion, so the whole
+-- game adds one tick instead of one per effect. A step may move a part or
+-- change a colour. A step must never create an instance.
+local RunService = game:GetService("RunService")
+
+local Motion = {}
+
+local updaters = {}
+local order = {}
+local warned = {}
+local elapsed = 0
+local frames = 0
+local running = false
+
+local function step(delta)
+	-- A lag spike must not teleport the effects across the screen.
+	local dt = math.min(math.max(delta, 0), 0.1)
+	elapsed = elapsed + dt
+	frames = frames + 1
+	for index = 1, #order do
+		local name = order[index]
+		local update = updaters[name]
+		if update then
+			local ok, err = pcall(update, dt, elapsed)
+			if not ok and not warned[name] then
+				warned[name] = true
+				warn(string.format("[RelicRush] Motion step %s stopped: %s", name, tostring(err)))
+			end
+		end
+	end
+end
+
+function Motion.start()
+	if running then
+		return
+	end
+	running = true
+	RunService.Heartbeat:Connect(step)
+end
+
+function Motion.every(name, update)
+	if not updaters[name] then
+		table.insert(order, name)
+	end
+	updaters[name] = update
+	warned[name] = nil
+end
+
+function Motion.stop(name)
+	if not updaters[name] then
+		return
+	end
+	updaters[name] = nil
+	for index = 1, #order do
+		if order[index] == name then
+			table.remove(order, index)
+			break
+		end
+	end
+end
+
+function Motion.status()
+	return {
+		running = running,
+		steps = #order,
+		elapsed = elapsed,
+		frames = frames,
+	}
+end
+
+return Motion
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="17">
           <Properties>
             <string name="Name">Panels</string>
             <string name="Source"><![CDATA[--!nocheck
@@ -2714,7 +3865,7 @@ local function renderEquipment(state)
 					buy.Activated:Connect(function()
 						local ok = appRef.request("BuyEquipment", { id = def.id })
 						if ok and appRef.sound then
-							appRef.sound("upgrade")
+							appRef.sound("purchase")
 						end
 					end)
 				end
@@ -2861,7 +4012,10 @@ local function renderOutpost(state)
 				height = 38,
 			})
 			button.Activated:Connect(function()
-				appRef.request("BuyStation", { id = def.id })
+				local ok = appRef.request("BuyStation", { id = def.id })
+				if ok and appRef.sound then
+					appRef.sound("purchase")
+				end
 			end)
 		else
 			UIBuild.chip(row, "Max", Theme.Color.TealDim, {
@@ -3505,7 +4659,10 @@ local function renderProfile(state)
 				textSize = 11,
 			})
 			confirm.Activated:Connect(function()
-				appRef.request("Prestige", { command = "confirm" })
+				local ok = appRef.request("Prestige", { command = "confirm" })
+				if ok and appRef.sound then
+					appRef.sound("prestige")
+				end
 				prestigePreview = nil
 				renderProfile(appRef.state)
 			end)
@@ -3647,7 +4804,7 @@ return Panels
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="16">
+        <Item class="ModuleScript" referent="18">
           <Properties>
             <string name="Name">PlayerLabels</string>
             <string name="Source"><![CDATA[--!nocheck
@@ -3656,7 +4813,7 @@ return Panels
 -- depth tested so walls hide it, hidden while a panel is open, and never more
 -- than one label per player. No server-side billboards and no free text.
 local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
+local Motion = require(script.Parent.Motion)
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -3804,7 +4961,7 @@ function PlayerLabels.init(app)
 	app.onState(function()
 		refresh()
 	end)
-	RunService.Heartbeat:Connect(function(delta)
+	Motion.every("playerLabels", function(delta)
 		elapsed = elapsed + delta
 		if elapsed < 0.15 then
 			return
@@ -3818,7 +4975,7 @@ return PlayerLabels
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="17">
+        <Item class="ModuleScript" referent="19">
           <Properties>
             <string name="Name">Scanner</string>
             <string name="Source"><![CDATA[--!nocheck
@@ -3826,7 +4983,7 @@ return PlayerLabels
 -- buttons. The client only draws signal data; the server decides every find.
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
+local Motion = require(script.Parent.Motion)
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -4078,7 +5235,7 @@ function Scanner.init(app)
 		batteryBaseAt = os.clock()
 	end)
 
-	RunService.Heartbeat:Connect(function()
+	Motion.every("scanner", function(delta)
 		local stamp = os.clock()
 		if stamp - lastTick < 0.15 then
 			return
@@ -4178,7 +5335,7 @@ return Scanner
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="18">
+        <Item class="ModuleScript" referent="20">
           <Properties>
             <string name="Name">TextScale</string>
             <string name="Source"><![CDATA[--!nocheck
@@ -4234,7 +5391,7 @@ return TextScale
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="19">
+        <Item class="ModuleScript" referent="21">
           <Properties>
             <string name="Name">TutorialGuide</string>
             <string name="Source"><![CDATA[--!nocheck
@@ -4243,7 +5400,7 @@ return TextScale
 -- guide never covers the HUD and never blocks a tap.
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
+local Motion = require(script.Parent.Motion)
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -4398,7 +5555,7 @@ function TutorialGuide.init(app)
 	-- One bad frame must never repeat at frame rate: report each distinct
 	-- message once, then keep quiet.
 	local reported = {}
-	RunService.Heartbeat:Connect(function(delta)
+	Motion.every("tutorialGuide", function(delta)
 		elapsed = elapsed + delta
 		if elapsed < 0.1 then
 			return
@@ -4422,7 +5579,7 @@ return TutorialGuide
 ]]></string>
           </Properties>
         </Item>
-        <Item class="ModuleScript" referent="20">
+        <Item class="ModuleScript" referent="22">
           <Properties>
             <string name="Name">WorldLabels</string>
             <string name="Source"><![CDATA[--!nocheck
@@ -4431,7 +5588,7 @@ return TutorialGuide
 -- hidden while a panel is open, and never allowed to sit on top of another
 -- label. No flat text in the air and no server-side billboards.
 local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
+local Motion = require(script.Parent.Motion)
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -4617,7 +5774,7 @@ function WorldLabels.init(app)
 			makeGui(instance)
 		end
 	end)
-	RunService.Heartbeat:Connect(function(delta)
+	Motion.every("worldLabels", function(delta)
 		elapsed = elapsed + delta
 		if elapsed < 0.12 then
 			return
@@ -4633,11 +5790,11 @@ return WorldLabels
         </Item>
       </Item>
     </Item>
-    <Item class="Folder" referent="21">
+    <Item class="Folder" referent="23">
       <Properties>
         <string name="Name">Config</string>
       </Properties>
-      <Item class="ModuleScript" referent="22">
+      <Item class="ModuleScript" referent="24">
         <Properties>
           <string name="Name">Balance</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -4775,7 +5932,7 @@ return Balance
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="23">
+      <Item class="ModuleScript" referent="25">
         <Properties>
           <string name="Name">Contracts</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5043,7 +6200,7 @@ return Contracts
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="24">
+      <Item class="ModuleScript" referent="26">
         <Properties>
           <string name="Name">Equipment</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5248,7 +6405,7 @@ return Equipment
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="25">
+      <Item class="ModuleScript" referent="27">
         <Properties>
           <string name="Name">Events</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5319,7 +6476,7 @@ return Events
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="26">
+      <Item class="ModuleScript" referent="28">
         <Properties>
           <string name="Name">Goals</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5375,7 +6532,7 @@ return Goals
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="27">
+      <Item class="ModuleScript" referent="29">
         <Properties>
           <string name="Name">Objectives</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5434,7 +6591,7 @@ return Objectives
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="28">
+      <Item class="ModuleScript" referent="30">
         <Properties>
           <string name="Name">Outpost</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5563,7 +6720,7 @@ return Outpost
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="29">
+      <Item class="ModuleScript" referent="31">
         <Properties>
           <string name="Name">Prestige</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -5616,7 +6773,7 @@ return Prestige
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="30">
+      <Item class="ModuleScript" referent="32">
         <Properties>
           <string name="Name">Regions</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6007,7 +7164,7 @@ return Regions
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="31">
+      <Item class="ModuleScript" referent="33">
         <Properties>
           <string name="Name">Research</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6119,7 +7276,7 @@ return Research
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="32">
+      <Item class="ModuleScript" referent="34">
         <Properties>
           <string name="Name">Tutorial</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6183,11 +7340,11 @@ return Tutorial
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="33">
+    <Item class="Folder" referent="35">
       <Properties>
         <string name="Name">DataDefinitions</string>
       </Properties>
-      <Item class="ModuleScript" referent="34">
+      <Item class="ModuleScript" referent="36">
         <Properties>
           <string name="Name">Families</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6281,7 +7438,7 @@ return Families
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="35">
+      <Item class="ModuleScript" referent="37">
         <Properties>
           <string name="Name">Rarities</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6417,7 +7574,7 @@ return Rarities
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="36">
+      <Item class="ModuleScript" referent="38">
         <Properties>
           <string name="Name">Relics</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6705,7 +7862,7 @@ return Relics
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="37">
+      <Item class="ModuleScript" referent="39">
         <Properties>
           <string name="Name">SiteTypes</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6805,26 +7962,26 @@ return SiteTypes
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="38">
+    <Item class="Folder" referent="40">
       <Properties>
         <string name="Name">Remotes</string>
       </Properties>
-      <Item class="RemoteEvent" referent="39">
+      <Item class="RemoteEvent" referent="41">
         <Properties>
           <string name="Name">Push</string>
         </Properties>
       </Item>
-      <Item class="RemoteFunction" referent="40">
+      <Item class="RemoteFunction" referent="42">
         <Properties>
           <string name="Name">Request</string>
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="41">
+    <Item class="Folder" referent="43">
       <Properties>
         <string name="Name">Shared</string>
       </Properties>
-      <Item class="ModuleScript" referent="42">
+      <Item class="ModuleScript" referent="44">
         <Properties>
           <string name="Name">Audio</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6843,6 +8000,18 @@ Audio.cues = {
 	claim = { id = "rbxasset://sounds/electronicpingshort.wav", volume = 0.18, pitch = 1.35 },
 	event = { id = "rbxasset://sounds/bass.wav", volume = 0.12, pitch = 1 },
 	scan = { id = "rbxasset://sounds/switch.wav", volume = 0.12, pitch = 1.1 },
+	-- Effects cues. Same built-in library, kept quiet.
+	dig = { id = "rbxasset://sounds/switch.wav", volume = 0.10, pitch = 0.82 },
+	digDone = { id = "rbxasset://sounds/collide.wav", volume = 0.12, pitch = 1.1 },
+	relic = { id = "rbxasset://sounds/victory.wav", volume = 0.14, pitch = 1.05 },
+	rarity = { id = "rbxasset://sounds/electronicpingshort.wav", volume = 0.14, pitch = 0.95 },
+	rarityHigh = { id = "rbxasset://sounds/electronicpingshort.wav", volume = 0.16, pitch = 1.25 },
+	rarityTop = { id = "rbxasset://sounds/electronicpingshort.wav", volume = 0.18, pitch = 1.5 },
+	machine = { id = "rbxasset://sounds/button.wav", volume = 0.08, pitch = 0.9 },
+	prestige = { id = "rbxasset://sounds/victory.wav", volume = 0.16, pitch = 0.85 },
+	purchase = { id = "rbxasset://sounds/button.wav", volume = 0.15, pitch = 1.15 },
+	coin = { id = "rbxasset://sounds/electronicpingshort.wav", volume = 0.12, pitch = 1.6 },
+	travel = { id = "rbxasset://sounds/bass.wav", volume = 0.10, pitch = 1.3 },
 }
 
 Audio.maxVolume = 0.25
@@ -6862,7 +8031,7 @@ return Audio
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="43">
+      <Item class="ModuleScript" referent="45">
         <Properties>
           <string name="Name">ContractBoard</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6909,7 +8078,7 @@ return ContractBoard
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="44">
+      <Item class="ModuleScript" referent="46">
         <Properties>
           <string name="Name">ContractProgress</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -6968,7 +8137,7 @@ return ContractProgress
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="45">
+      <Item class="ModuleScript" referent="47">
         <Properties>
           <string name="Name">Coolant</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7026,7 +8195,81 @@ return Coolant
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="46">
+      <Item class="ModuleScript" referent="48">
+        <Properties>
+          <string name="Name">EffectPool</string>
+          <string name="Source"><![CDATA[--!nocheck
+-- EffectPool: a fixed pool. The factory runs once per item when the pool is
+-- made, so the pool size is the hard cap for the whole session. When every
+-- item is busy the pool reuses the next one in line; it never builds another.
+local EffectPool = {}
+EffectPool.__index = EffectPool
+
+function EffectPool.new(name, cap, factory)
+	local rounded = math.max(1, math.floor(tonumber(cap) or 1))
+	local self = setmetatable({}, EffectPool)
+	self.name = name
+	self.cap = rounded
+	self.items = {}
+	self.created = 0
+	self.active = 0
+	self.steals = 0
+	self.cursor = 1
+	for index = 1, rounded do
+		local item = factory(index)
+		if type(item) == "table" then
+			item.index = index
+			item.pool = self
+			item.active = false
+		else
+			item = { index = index, pool = self, active = false, value = item }
+		end
+		self.items[index] = item
+		self.created = self.created + 1
+	end
+	return self
+end
+
+-- A free item, or the next one in line when every item is busy.
+function EffectPool:acquire()
+	local count = #self.items
+	if count == 0 then
+		return nil
+	end
+	for offset = 0, count - 1 do
+		local index = ((self.cursor - 1 + offset) % count) + 1
+		local item = self.items[index]
+		if not item.active then
+			item.active = true
+			self.active = self.active + 1
+			self.cursor = (index % count) + 1
+			return item
+		end
+	end
+	local item = self.items[self.cursor]
+	self.cursor = (self.cursor % count) + 1
+	self.steals = self.steals + 1
+	return item
+end
+
+function EffectPool:release(item)
+	if type(item) ~= "table" or not item.active then
+		return false
+	end
+	item.active = false
+	self.active = math.max(0, self.active - 1)
+	return true
+end
+
+function EffectPool:count()
+	return #self.items
+end
+
+return EffectPool
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="49">
         <Properties>
           <string name="Name">EventReward</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7090,7 +8333,7 @@ return EventReward
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="47">
+      <Item class="ModuleScript" referent="50">
         <Properties>
           <string name="Name">EventSchedule</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7139,7 +8382,7 @@ return EventSchedule
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="48">
+      <Item class="ModuleScript" referent="51">
         <Properties>
           <string name="Name">Goals</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7305,7 +8548,140 @@ return Goals
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="49">
+      <Item class="ModuleScript" referent="52">
+        <Properties>
+          <string name="Name">Juice</string>
+          <string name="Source"><![CDATA[--!nocheck
+-- Juice: the tuning for feedback and motion. Nothing here changes a drop, a
+-- price or a saved value. The effect pools read their caps from this file, so
+-- the budget has one source.
+local Juice = {}
+
+-- Fixed pool sizes, built once at boot. No effect instance is made later.
+Juice.limits = {
+	dust = 16,
+	sparks = 24,
+	machine = 8,
+	ring = 1,
+	relic = 2,
+	coin = 6,
+}
+
+-- How long each effect lives, in seconds.
+Juice.durations = {
+	dust = 0.55,
+	spark = 0.7,
+	machinePuff = 0.9,
+	ringFade = 0.45,
+	shake = 0.3,
+	coin = 0.55,
+	flash = 0.6,
+}
+
+-- The loot moment: rise, spin, then fly to the player. The sum must stay
+-- under 1.5 seconds, and a tap skips straight to the end.
+Juice.loot = {
+	rise = 0.55,
+	hold = 0.4,
+	fly = 0.35,
+}
+
+function Juice.lootSeconds()
+	return Juice.loot.rise + Juice.loot.hold + Juice.loot.fly
+end
+
+-- Region arrival: fade, name card, fade back. Under one second in total.
+Juice.region = {
+	fadeIn = 0.15,
+	hold = 0.55,
+	fadeOut = 0.25,
+}
+
+function Juice.regionSeconds()
+	return Juice.region.fadeIn + Juice.region.hold + Juice.region.fadeOut
+end
+
+-- The dig ring: one flat ring of segments on the mound.
+Juice.ring = {
+	segments = 12,
+	-- Around the mound, not through it: the widest mound is about 11 studs.
+	radius = 5.6,
+	height = 0.15,
+}
+
+-- One small looping motion per machine. The cycle time also sets when the dust
+-- puff fires, so the puff always lands at the end of a cycle.
+Juice.machine = {
+	gear = { cycle = 3.0, speed = 2.0 },
+	wheel = { cycle = 2.4, speed = 2.6 },
+	hammer = { cycle = 1.6, speed = 3.2 },
+	pulse = { cycle = 2.4, speed = 2.4 },
+}
+
+Juice.machineMotion = { "gear", "wheel", "hammer", "pulse" }
+
+function Juice.machineKinds()
+	return Juice.machineMotion
+end
+
+-- Stars are a count of small star glyphs, never an emoji. One to five.
+Juice.stars = {
+	standard = 1,
+	unusual = 2,
+	rare = 2,
+	exceptional = 3,
+	legendary = 3,
+	mythic = 4,
+	exotic = 4,
+	unknown = 5,
+}
+
+function Juice.starsFor(rarityId)
+	return Juice.stars[rarityId] or 1
+end
+
+-- The short, quiet sound that marks each rarity. Cubed into three steps so a
+-- rare find sounds different from a common one without getting loud.
+Juice.rarityCue = {
+	standard = "rarity",
+	unusual = "rarity",
+	rare = "rarity",
+	exceptional = "rarityHigh",
+	legendary = "rarityHigh",
+	mythic = "rarityTop",
+	exotic = "rarityTop",
+	unknown = "rarityTop",
+}
+
+function Juice.cueForRarity(rarityId)
+	return Juice.rarityCue[rarityId] or "rarity"
+end
+
+-- Every cue the effects use, by meaning.
+Juice.cues = {
+	dig = "dig",
+	digDone = "digDone",
+	machine = "machine",
+	prestige = "prestige",
+	purchase = "purchase",
+	coin = "coin",
+	travel = "travel",
+}
+
+-- Colours the counter flashes when a sale pays. Kept here so the HUD and the
+-- effects use the same gold.
+Juice.gold = "gold"
+
+-- Caps that are not part pools but still keep the frame work small.
+Juice.machineBind = 40
+Juice.machineCueSeconds = 2
+Juice.machineCueRange = 22
+
+return Juice
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="53">
         <Properties>
           <string name="Name">Leaderboard</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7349,7 +8725,7 @@ return Leaderboard
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="50">
+      <Item class="ModuleScript" referent="54">
         <Properties>
           <string name="Name">Net</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7368,7 +8744,7 @@ return {
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="51">
+      <Item class="ModuleScript" referent="55">
         <Properties>
           <string name="Name">Objectives</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7454,7 +8830,7 @@ return Objectives
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="52">
+      <Item class="ModuleScript" referent="56">
         <Properties>
           <string name="Name">PlotOwnership</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7532,7 +8908,7 @@ return PlotOwnership
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="53">
+      <Item class="ModuleScript" referent="57">
         <Properties>
           <string name="Name">Prestige</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7692,7 +9068,7 @@ return Prestige
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="54">
+      <Item class="ModuleScript" referent="58">
         <Properties>
           <string name="Name">RegionPlanner</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7930,7 +9306,7 @@ return RegionPlanner
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="55">
+      <Item class="ModuleScript" referent="59">
         <Properties>
           <string name="Name">RegionProgress</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -7999,7 +9375,7 @@ return RegionProgress
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="56">
+      <Item class="ModuleScript" referent="60">
         <Properties>
           <string name="Name">RelicRoll</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8083,7 +9459,7 @@ return RelicRoll
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="57">
+      <Item class="ModuleScript" referent="61">
         <Properties>
           <string name="Name">Settings</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8193,7 +9569,7 @@ return Settings
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="58">
+      <Item class="ModuleScript" referent="62">
         <Properties>
           <string name="Name">Signal</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8241,7 +9617,7 @@ return Signal
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="59">
+      <Item class="ModuleScript" referent="63">
         <Properties>
           <string name="Name">Stats</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8372,7 +9748,7 @@ return Stats
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="60">
+      <Item class="ModuleScript" referent="64">
         <Properties>
           <string name="Name">Theme</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8455,7 +9831,7 @@ return Theme
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="61">
+      <Item class="ModuleScript" referent="65">
         <Properties>
           <string name="Name">TutorialFlow</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8519,7 +9895,7 @@ return TutorialFlow
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="62">
+      <Item class="ModuleScript" referent="66">
         <Properties>
           <string name="Name">Util</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8667,7 +10043,7 @@ return Util
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="63">
+      <Item class="ModuleScript" referent="67">
         <Properties>
           <string name="Name">Valuation</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8735,7 +10111,7 @@ return Valuation
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="64">
+      <Item class="ModuleScript" referent="68">
         <Properties>
           <string name="Name">Weather</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -8786,11 +10162,11 @@ return Weather
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="65">
+    <Item class="Folder" referent="69">
       <Properties>
         <string name="Name">UIAssets</string>
       </Properties>
-      <Item class="ModuleScript" referent="66">
+      <Item class="ModuleScript" referent="70">
         <Properties>
           <string name="Name">UIBuild</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -9159,11 +10535,11 @@ return UIBuild
       </Item>
     </Item>
   </Item>
-  <Item class="ServerScriptService" referent="67">
+  <Item class="ServerScriptService" referent="71">
     <Properties>
       <string name="Name">ServerScriptService</string>
     </Properties>
-    <Item class="Script" referent="68">
+    <Item class="Script" referent="72">
       <Properties>
         <string name="Name">Main</string>
         <token name="RunContext">0</token>
@@ -9384,11 +10760,11 @@ print("[RelicRush] server ready: six regions built, 19 services online, 12 plot 
 ]]></string>
       </Properties>
     </Item>
-    <Item class="Folder" referent="69">
+    <Item class="Folder" referent="73">
       <Properties>
         <string name="Name">Services</string>
       </Properties>
-      <Item class="ModuleScript" referent="70">
+      <Item class="ModuleScript" referent="74">
         <Properties>
           <string name="Name">ContractService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -9587,7 +10963,7 @@ return ContractService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="71">
+      <Item class="ModuleScript" referent="75">
         <Properties>
           <string name="Name">EconomyService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -9799,7 +11175,7 @@ return EconomyService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="72">
+      <Item class="ModuleScript" referent="76">
         <Properties>
           <string name="Name">EquipmentService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -9879,7 +11255,7 @@ return EquipmentService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="73">
+      <Item class="ModuleScript" referent="77">
         <Properties>
           <string name="Name">EventService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -10048,7 +11424,7 @@ return EventService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="74">
+      <Item class="ModuleScript" referent="78">
         <Properties>
           <string name="Name">ExtractionService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -10424,7 +11800,7 @@ return ExtractionService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="75">
+      <Item class="ModuleScript" referent="79">
         <Properties>
           <string name="Name">GoalService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -10516,7 +11892,7 @@ return GoalService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="76">
+      <Item class="ModuleScript" referent="80">
         <Properties>
           <string name="Name">GravityService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -10597,7 +11973,7 @@ return GravityService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="77">
+      <Item class="ModuleScript" referent="81">
         <Properties>
           <string name="Name">LeaderboardService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -10630,7 +12006,7 @@ return LeaderboardService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="78">
+      <Item class="ModuleScript" referent="82">
         <Properties>
           <string name="Name">ObjectiveService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -10687,7 +12063,7 @@ return ObjectiveService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="79">
+      <Item class="ModuleScript" referent="83">
         <Properties>
           <string name="Name">OutpostService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -10741,7 +12117,7 @@ return OutpostService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="80">
+      <Item class="ModuleScript" referent="84">
         <Properties>
           <string name="Name">PlayerDataService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -11453,7 +12829,7 @@ return PlayerData
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="81">
+      <Item class="ModuleScript" referent="85">
         <Properties>
           <string name="Name">PlotService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -11514,7 +12890,7 @@ return PlotService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="82">
+      <Item class="ModuleScript" referent="86">
         <Properties>
           <string name="Name">PrestigeService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -11578,7 +12954,7 @@ return PrestigeService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="83">
+      <Item class="ModuleScript" referent="87">
         <Properties>
           <string name="Name">PurchaseService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -11613,7 +12989,7 @@ return PurchaseService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="84">
+      <Item class="ModuleScript" referent="88">
         <Properties>
           <string name="Name">RegionService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -11788,7 +13164,7 @@ return RegionService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="85">
+      <Item class="ModuleScript" referent="89">
         <Properties>
           <string name="Name">RelicService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -11880,7 +13256,7 @@ return RelicService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="86">
+      <Item class="ModuleScript" referent="90">
         <Properties>
           <string name="Name">ResearchService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -11942,7 +13318,7 @@ return ResearchService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="87">
+      <Item class="ModuleScript" referent="91">
         <Properties>
           <string name="Name">ScannerService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -12173,7 +13549,7 @@ return ScannerService
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="88">
+      <Item class="ModuleScript" referent="92">
         <Properties>
           <string name="Name">SecurityService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -12330,7 +13706,7 @@ return Security
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="89">
+      <Item class="ModuleScript" referent="93">
         <Properties>
           <string name="Name">TutorialService</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -12420,11 +13796,11 @@ return TutorialService
         </Properties>
       </Item>
     </Item>
-    <Item class="Folder" referent="90">
+    <Item class="Folder" referent="94">
       <Properties>
         <string name="Name">World</string>
       </Properties>
-      <Item class="ModuleScript" referent="91">
+      <Item class="ModuleScript" referent="95">
         <Properties>
           <string name="Name">BuildKit</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -12566,7 +13942,7 @@ return BuildKit
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="92">
+      <Item class="ModuleScript" referent="96">
         <Properties>
           <string name="Name">LandmarkKit</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -13174,7 +14550,7 @@ return LandmarkKit
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="93">
+      <Item class="ModuleScript" referent="97">
         <Properties>
           <string name="Name">MeadowlandsBuilder</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -13236,7 +14612,7 @@ return MeadowlandsBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="94">
+      <Item class="ModuleScript" referent="98">
         <Properties>
           <string name="Name">OutpostBuilder</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -13245,7 +14621,6 @@ return MeadowlandsBuilder
 -- station structures from StationKit. Labels are invisible anchors; the
 -- client draws one BillboardGui per station, only when the player is close.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
 
 local Outpost = require(ReplicatedStorage.Config.Outpost)
 local PlayerData = require(script.Parent.Parent.Services.PlayerDataService)
@@ -13256,7 +14631,6 @@ local StationKit = require(script.Parent.StationKit)
 
 local OutpostBuilder = {}
 local plots = {} -- [userId] = Model
-local spinning = false
 
 local TOP = Layout.PlotTop
 local SPACING = Layout.StationSpacing
@@ -13332,31 +14706,6 @@ local function buildStation(model, def, level, index, plotCFrame)
 	return station
 end
 
-local function cleanupFans()
-	for index = #StationKit.Fans, 1, -1 do
-		local fan = StationKit.Fans[index]
-		if not fan.part or not fan.part.Parent then
-			table.remove(StationKit.Fans, index)
-		end
-	end
-end
-
-local function startFans()
-	if spinning then
-		return
-	end
-	spinning = true
-	RunService.Heartbeat:Connect(function(delta)
-		cleanupFans()
-		for _, fan in ipairs(StationKit.Fans) do
-			local part = fan.part
-			if part and part.Parent then
-				part.CFrame = part.CFrame * CFrame.Angles(0, 0, delta * fan.speed)
-			end
-		end
-	end)
-end
-
 function OutpostBuilder.Build(player)
 	local data = PlayerData.Get(player)
 	local index = PlotService.IndexFor(player.UserId)
@@ -13389,7 +14738,8 @@ function OutpostBuilder.Build(player)
 	end
 	p(model, "Barrel", Vector3.new(2, 2, 2), plotCFrame * CFrame.new(6.6, TOP + 1, 21.4) * CFrame.Angles(0, 0, math.rad(90)), "Wood")
 
-	startFans()
+	-- Machine motion is drawn on the client (Controllers/Effects) on one shared
+	-- tick, so the server sends no per-frame part updates.
 end
 
 function OutpostBuilder.Refresh(player, stationId)
@@ -13445,7 +14795,7 @@ return OutpostBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="95">
+      <Item class="ModuleScript" referent="99">
         <Properties>
           <string name="Name">OutpostLayout</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -13512,7 +14862,7 @@ return OutpostLayout
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="96">
+      <Item class="ModuleScript" referent="100">
         <Properties>
           <string name="Name">OutpostSite</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -13790,7 +15140,7 @@ return OutpostSite
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="97">
+      <Item class="ModuleScript" referent="101">
         <Properties>
           <string name="Name">RegionArt</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -14454,7 +15804,7 @@ return RegionArt
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="98">
+      <Item class="ModuleScript" referent="102">
         <Properties>
           <string name="Name">RegionBuilder</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -14608,7 +15958,7 @@ return RegionBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="99">
+      <Item class="ModuleScript" referent="103">
         <Properties>
           <string name="Name">SiteBuilder</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -14755,7 +16105,7 @@ return SiteBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="100">
+      <Item class="ModuleScript" referent="104">
         <Properties>
           <string name="Name">StationKit</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -14766,9 +16116,6 @@ local BuildKit = require(script.Parent.BuildKit)
 local WorldPalette = require(script.Parent.WorldPalette)
 
 local StationKit = {}
-
--- Fans that OutpostBuilder spins on the server.
-StationKit.Fans = {}
 
 local function p(parent, name, size, cframe, key, options)
 	return BuildKit.part(parent, name, size, cframe, key, options)
@@ -14808,6 +16155,8 @@ local function research_lab(parent, base, level, accent)
 		reflectance = 0.2,
 	})
 	dish.CanCollide = false
+	-- The client turns this slowly. One small motion per running machine.
+	dish:SetAttribute("MachineMotion", "gear")
 	p(parent, "DishLamp", Vector3.new(0.5, 0.8, 0.8), base * CFrame.new(2.6, 11.9, -1.4), "NeonTeal")
 	local console = p(parent, "Console", Vector3.new(3, 1.8, 1.4), base * CFrame.new(-2.4, 2.2, 3.4), "Metal", { reflectance = 0.1 })
 	screen(console, Vector3.new(2.4, 1.1, 0.2), base * CFrame.new(-2.4, 2.4, 4.15), "LAB", WorldPalette.Teal)
@@ -14847,6 +16196,7 @@ local function appraisal_desk(parent, base, level, accent)
 	p(parent, "LampArm", Vector3.new(0.24, 2.6, 0.24), base * CFrame.new(2.8, 5.4, 0.4) * CFrame.Angles(math.rad(-18), 0, 0), "Metal", { reflectance = 0.2 })
 	local lens = BuildKit.cylinder(parent, "Lens", Vector3.new(0.3, 1.5, 1.5), base * CFrame.new(2.8, 6.55, 0.75) * CFrame.Angles(0, math.rad(90), math.rad(70)), "NeonAmber")
 	lens.CanCollide = false
+	lens:SetAttribute("MachineMotion", "pulse")
 	BuildKit.light(lens, WorldPalette.WarmWhite, 1.4, 22)
 	p(parent, "Register", Vector3.new(1.9, 1.4, 1.5), base * CFrame.new(-2.8, 4.8, 0), "MetalDark", { reflectance = 0.1 })
 	screen(parent, Vector3.new(1.3, 0.7, 0.2), base * CFrame.new(-2.8, 5, 0.85), "$", WorldPalette.Amber)
@@ -14884,7 +16234,8 @@ local function tool_workshop(parent, base, level, accent)
 	p(parent, "GrinderBody", Vector3.new(2.2, 1.4, 1.6), base * CFrame.new(3.3, 4.3, 0), "MetalDark", { reflectance = 0.15 })
 	local wheel = BuildKit.cylinder(parent, "GrindWheel", Vector3.new(0.6, 1.6, 1.6), base * CFrame.new(3.3, 5.3, 0.1) * CFrame.Angles(0, 0, math.rad(90)), "Stone", { canCollide = false })
 	wheel.CanQuery = false
-	p(parent, "GrinderGuard", Vector3.new(1.2, 0.3, 1.7), base * CFrame.new(3.3, 6.1, 0.1), "Metal")
+	local guard = p(parent, "GrinderGuard", Vector3.new(1.2, 0.3, 1.7), base * CFrame.new(3.3, 6.1, 0.1), "Metal")
+	guard:SetAttribute("MachineMotion", "hammer")
 	local roof = p(parent, "Awning", Vector3.new(10, 0.35, 7), base * CFrame.new(0, 7.6, -0.6) * CFrame.Angles(math.rad(-7), 0, 0), "WoodDark")
 	roof.CanCollide = false
 	for side = -1, 1, 2 do
@@ -14925,7 +16276,7 @@ local function power_station(parent, base, level, accent)
 		canCollide = false,
 		canQuery = false,
 	})
-	table.insert(StationKit.Fans, { part = blades, speed = 7 })
+	blades:SetAttribute("MachineMotion", "gear")
 	-- Cables to the platform edge.
 	for index = 1, 3 do
 		local cable = p(parent, "Cable", Vector3.new(0.3, 0.3, 5.4), base * CFrame.new(-3.4, 1.4 + index * 0.35, 3.2) * CFrame.Angles(math.rad(-12), math.rad(index * 12), 0), "MetalDark", {
@@ -14960,6 +16311,7 @@ local function storage_vault(parent, base, level, accent)
 	end
 	p(parent, "DoorStripe", Vector3.new(5.2, 0.35, 0.2), base * CFrame.new(0, 6.4, 4.65), "NeonAmber", { canCollide = false })
 	local doorLamp = p(parent, "DoorLamp", Vector3.new(1.2, 0.4, 0.4), base * CFrame.new(0, 7.2, 4.4), "NeonAmber")
+	doorLamp:SetAttribute("MachineMotion", "pulse")
 	BuildKit.light(doorLamp, WorldPalette.WarmWhite, 1, 16)
 	for index = 1, 2 do
 		p(parent, "Crate", Vector3.new(2.2, 2.2, 2.2), base * CFrame.new(-4.2 + (index - 1) * 2.3, 1.6, 3.6), "WoodPlanks")
@@ -15006,6 +16358,7 @@ local function museum_gallery(parent, base, level, accent)
 		relic.CanCollide = false
 	end
 	local galleryLight = p(parent, "GalleryLamp", Vector3.new(2.4, 0.3, 0.6), base * CFrame.new(0, 7, 1.4), "NeonAmber")
+	galleryLight:SetAttribute("MachineMotion", "pulse")
 	BuildKit.light(galleryLight, WorldPalette.WarmWhite, 1.1, 20)
 	if level >= 2 then
 		p(parent, "Bench", Vector3.new(4, 0.4, 1.2), base * CFrame.new(0, 1.4, 4.2), "WoodPlanks")
@@ -15044,8 +16397,9 @@ local function planning_room(parent, base, level, accent)
 		p(parent, "TableLeg", Vector3.new(0.4, 1.8, 0.4), base * CFrame.new(leg[1], 1.5, leg[2] + 0.6), "WoodDark")
 	end
 	p(parent, "Chart", Vector3.new(2.6, 0.1, 2), base * CFrame.new(0, 2.85, 0.6), "Cloth", { canCollide = false })
-	p(parent, "Lantern", Vector3.new(0.7, 1, 0.7), base * CFrame.new(2.4, 3.3, 0.6), "NeonAmber")
-	BuildKit.light(parent:FindFirstChild("Lantern"), WorldPalette.WarmWhite, 1.3, 18)
+	local lantern = p(parent, "Lantern", Vector3.new(0.7, 1, 0.7), base * CFrame.new(2.4, 3.3, 0.6), "NeonAmber")
+	lantern:SetAttribute("MachineMotion", "pulse")
+	BuildKit.light(lantern, WorldPalette.WarmWhite, 1.3, 18)
 	for side = -1, 1, 2 do
 		p(parent, "ChairSeat", Vector3.new(1.5, 0.3, 1.5), base * CFrame.new(side * 2.2, 1.7, 3.2), "WoodPlanks")
 		p(parent, "ChairBack", Vector3.new(1.5, 1.8, 0.25), base * CFrame.new(side * 2.2, 2.6, 3.95), "WoodPlanks")
@@ -15079,7 +16433,8 @@ local function transport_garage(parent, base, level, accent)
 	for _, spot in ipairs({ { -3.4, -2.4 }, { 3.4, -2.4 }, { -3.4, 3.2 }, { 3.4, 3.2 } }) do
 		BuildKit.cylinder(parent, "LiftPiston", Vector3.new(1.6, 0.9, 0.9), base * CFrame.new(spot[1], 2.1, spot[2]), "Copper")
 	end
-	p(parent, "LiftPlatform", Vector3.new(9, 0.4, 6), base * CFrame.new(0, 3, 0.4), "Metal", { reflectance = 0.15 })
+	local lift = p(parent, "LiftPlatform", Vector3.new(9, 0.4, 6), base * CFrame.new(0, 3, 0.4), "Metal", { reflectance = 0.15 })
+	lift:SetAttribute("MachineMotion", "hammer")
 	p(parent, "Vehicle", Vector3.new(6, 2.2, 3.4), base * CFrame.new(0, 4.4, 0.4), "WoodDark", { reflectance = 0.05 })
 	p(parent, "VehicleCab", Vector3.new(2.4, 1.4, 3.4), base * CFrame.new(-1.4, 5.6, 0.4), "Cloth")
 	for _, wheel in ipairs({ { -2, -1.8 }, { 2, -1.8 }, { -2, 2.6 }, { 2, 2.6 } }) do
@@ -15131,7 +16486,7 @@ return StationKit
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="101">
+      <Item class="ModuleScript" referent="105">
         <Properties>
           <string name="Name">TerrainBuilder</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -15406,7 +16761,7 @@ return TerrainBuilder
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="102">
+      <Item class="ModuleScript" referent="106">
         <Properties>
           <string name="Name">TravelHub</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -15532,7 +16887,7 @@ return TravelHub
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="103">
+      <Item class="ModuleScript" referent="107">
         <Properties>
           <string name="Name">WorldPalette</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -15609,7 +16964,7 @@ return WorldPalette
 ]]></string>
         </Properties>
       </Item>
-      <Item class="ModuleScript" referent="104">
+      <Item class="ModuleScript" referent="108">
         <Properties>
           <string name="Name">WorldState</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -15825,11 +17180,11 @@ return WorldState
       </Item>
     </Item>
   </Item>
-  <Item class="StarterGui" referent="105">
+  <Item class="StarterGui" referent="109">
     <Properties>
       <string name="Name">StarterGui</string>
     </Properties>
-    <Item class="ScreenGui" referent="106">
+    <Item class="ScreenGui" referent="110">
       <Properties>
         <string name="Name">CatalogueUI</string>
         <int name="DisplayOrder">10</int>
@@ -15838,7 +17193,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="107">
+    <Item class="ScreenGui" referent="111">
       <Properties>
         <string name="Name">ContractUI</string>
         <int name="DisplayOrder">10</int>
@@ -15847,7 +17202,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="108">
+    <Item class="ScreenGui" referent="112">
       <Properties>
         <string name="Name">EquipmentUI</string>
         <int name="DisplayOrder">10</int>
@@ -15856,7 +17211,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="109">
+    <Item class="ScreenGui" referent="113">
       <Properties>
         <string name="Name">ExtractionUI</string>
         <int name="DisplayOrder">20</int>
@@ -15865,7 +17220,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="110">
+    <Item class="ScreenGui" referent="114">
       <Properties>
         <string name="Name">MainHUD</string>
         <int name="DisplayOrder">5</int>
@@ -15874,7 +17229,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="111">
+    <Item class="ScreenGui" referent="115">
       <Properties>
         <string name="Name">MapUI</string>
         <int name="DisplayOrder">10</int>
@@ -15883,7 +17238,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="112">
+    <Item class="ScreenGui" referent="116">
       <Properties>
         <string name="Name">OutpostUI</string>
         <int name="DisplayOrder">10</int>
@@ -15892,7 +17247,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="113">
+    <Item class="ScreenGui" referent="117">
       <Properties>
         <string name="Name">ProfileUI</string>
         <int name="DisplayOrder">10</int>
@@ -15901,7 +17256,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="114">
+    <Item class="ScreenGui" referent="118">
       <Properties>
         <string name="Name">ResearchUI</string>
         <int name="DisplayOrder">10</int>
@@ -15910,7 +17265,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="115">
+    <Item class="ScreenGui" referent="119">
       <Properties>
         <string name="Name">ScannerUI</string>
         <int name="DisplayOrder">6</int>
@@ -15919,7 +17274,7 @@ return WorldState
         <token name="ZIndexBehavior">1</token>
       </Properties>
     </Item>
-    <Item class="ScreenGui" referent="116">
+    <Item class="ScreenGui" referent="120">
       <Properties>
         <string name="Name">SettingsUI</string>
         <int name="DisplayOrder">10</int>
@@ -15929,18 +17284,18 @@ return WorldState
       </Properties>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="117">
+  <Item class="StarterPlayer" referent="121">
     <Properties>
       <string name="Name">StarterPlayer</string>
       <float name="CameraMaxZoomDistance">60</float>
       <float name="CameraMinZoomDistance">6</float>
       <bool name="EnableMouseLockOption">false</bool>
     </Properties>
-    <Item class="StarterPlayerScripts" referent="118">
+    <Item class="StarterPlayerScripts" referent="122">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="LocalScript" referent="119">
+      <Item class="LocalScript" referent="123">
         <Properties>
           <string name="Name">ClientMain</string>
           <string name="Source"><![CDATA[--!nocheck
@@ -15963,7 +17318,7 @@ App.start()
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="120">
+  <Item class="Workspace" referent="124">
     <Properties>
       <string name="Name">Workspace</string>
       <float name="Gravity">196.2</float>
@@ -15972,36 +17327,36 @@ App.start()
       <int name="StreamingMinRadius">512</int>
       <int name="StreamingTargetRadius">1024</int>
     </Properties>
-    <Item class="Folder" referent="121">
+    <Item class="Folder" referent="125">
       <Properties>
         <string name="Name">DiscoverySites</string>
       </Properties>
     </Item>
-    <Item class="Folder" referent="122">
+    <Item class="Folder" referent="126">
       <Properties>
         <string name="Name">EventLocations</string>
       </Properties>
     </Item>
-    <Item class="Folder" referent="123">
+    <Item class="Folder" referent="127">
       <Properties>
         <string name="Name">NPCs</string>
       </Properties>
     </Item>
-    <Item class="Folder" referent="124">
+    <Item class="Folder" referent="128">
       <Properties>
         <string name="Name">OutpostTemplates</string>
       </Properties>
     </Item>
-    <Item class="Folder" referent="125">
+    <Item class="Folder" referent="129">
       <Properties>
         <string name="Name">Regions</string>
       </Properties>
     </Item>
-    <Item class="Terrain" referent="126">
+    <Item class="Terrain" referent="130">
       <Properties>
         <string name="Name">Terrain</string>
       </Properties>
-      <Item class="Clouds" referent="127">
+      <Item class="Clouds" referent="131">
         <Properties>
           <string name="Name">Clouds</string>
           <Color3 name="Color">

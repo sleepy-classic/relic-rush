@@ -3,7 +3,7 @@
 -- buttons. The client only draws signal data; the server decides every find.
 local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
+local Motion = require(script.Parent.Motion)
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -255,7 +255,7 @@ function Scanner.init(app)
 		batteryBaseAt = os.clock()
 	end)
 
-	RunService.Heartbeat:Connect(function()
+	Motion.every("scanner", function(delta)
 		local stamp = os.clock()
 		if stamp - lastTick < 0.15 then
 			return

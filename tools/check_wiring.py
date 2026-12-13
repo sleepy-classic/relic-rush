@@ -235,11 +235,135 @@ def check_stubs():
     print("stub services checked: %s" % ", ".join(stubs))
 
 
+CLIENT_PREFIXES = ("StarterPlayer", "ReplicatedStorage/Client")
+# Instance creation is allowed only in these boot-time builders. A tick body
+# must never call Instance.new, so an effect cannot leak a part per frame.
+BUILDER_FUNCTIONS = {
+    "makePart",
+    "dustFactory",
+    "sparkFactory",
+    "machineFactory",
+    "ringFactory",
+    "relicFactory",
+    "Effects.init",
+}
+
+
+def tick_bodies(lines):
+    """Every RunService callback body, as (line number, text)."""
+    blocks = []
+    for index, line in enumerate(lines):
+        if not re.search(r"(Heartbeat|RenderStepped|Stepped|PreSimulation|PostSimulation):Connect\(function", line):
+            continue
+        base = len(line) - len(line.lstrip("\t"))
+        body = []
+        for follow in range(index + 1, len(lines)):
+            candidate = lines[follow]
+            indent = len(candidate) - len(candidate.lstrip("\t"))
+            stripped = candidate.strip()
+            if stripped.startswith("end") and indent <= base:
+                break
+            body.append(candidate)
+        blocks.append((index + 1, "\n".join(body)))
+    return blocks
+
+
+def enclosing_function(lines, index):
+    for cursor in range(index, -1, -1):
+        match = re.match(r"^\s*(?:local\s+)?function\s+([\w\.]+)", lines[cursor])
+        if match:
+            return match.group(1)
+        assign = re.match(r"^\s*(\w+)\s*=\s*function", lines[cursor])
+        if assign:
+            return assign.group(1)
+    return "<top level>"
+
+
+def check_effects():
+    juice_path = "ReplicatedStorage/Shared/Juice"
+    effects_path = "ReplicatedStorage/Client/Controllers/Effects"
+    if juice_path not in MODULES or effects_path not in MODULES:
+        failures.append("the effects budget or the effects controller is missing")
+        return
+    juice_source = open(MODULES[juice_path], "r", encoding="utf-8").read()
+    block = re.search(r"Juice\.limits = \{(.*?)\n\}", juice_source, re.S)
+    limits = {}
+    if block:
+        limits = {name: int(value) for name, value in re.findall(r"(\w+)\s*=\s*(\d+)", block.group(1))}
+    if not limits:
+        failures.append("Juice.limits defines no pools")
+    for name, cap in limits.items():
+        if cap < 1 or cap > 32:
+            failures.append("pool %s is outside the 1-32 cap (got %d)" % (name, cap))
+    budget = sum(limits.values())
+    if budget > 64:
+        failures.append("the whole effect budget is over 64 items (got %d)" % budget)
+
+    client = {
+        path: open(full, "r", encoding="utf-8").read()
+        for path, full in MODULES.items()
+        if path.startswith(CLIENT_PREFIXES)
+    }
+    combined = "\n".join(client.values())
+    pools = re.findall(r'EffectPool\.new\("(\w+)",\s*Juice\.limits\.(\w+)', combined)
+    seen = set()
+    for name, key in pools:
+        if name != key:
+            failures.append("pool %s reads the cap of %s" % (name, key))
+        if key not in limits:
+            failures.append("pool %s reads an unknown budget %s" % (name, key))
+        seen.add(key)
+    for name in limits:
+        if name not in seen:
+            failures.append("budget %s has no pool that reads it" % name)
+    print("effect budget: %s (total %d)" % (
+        " ".join("%s=%d" % (name, limits[name]) for name in sorted(limits)), budget))
+
+    # One shared tick. Any RunService connection outside Motion is a second
+    # loop, and every extra loop costs frames on a phone.
+    tick_owners = []
+    for path, full in sorted(MODULES.items()):
+        source = open(full, "r", encoding="utf-8").read()
+        if re.search(r"(Heartbeat|RenderStepped|Stepped|PreSimulation|PostSimulation):Connect\(", source):
+            tick_owners.append(path)
+    if tick_owners != ["ReplicatedStorage/Client/Controllers/Motion"]:
+        failures.append("the shared Motion tick must be the only RunService loop: %s" % ", ".join(tick_owners))
+
+    motion_source = client.get("ReplicatedStorage/Client/Controllers/Motion", "")
+    if "Instance.new" in motion_source:
+        failures.append("Motion builds an instance inside the shared tick file")
+
+    # Effects builds its props only at boot. An instance built anywhere else in
+    # that file could run from the tick.
+    effects_source = client.get(effects_path, "")
+    effects_lines = effects_source.split("\n")
+    for index, line in enumerate(effects_lines):
+        if "Instance.new" not in line:
+            continue
+        owner = enclosing_function(effects_lines, index)
+        if owner not in BUILDER_FUNCTIONS:
+            failures.append("Effects line %d builds an instance outside a boot-time builder (%s)" % (index + 1, owner))
+
+    # No instance may be built inside a RunService callback body.
+    for path, source in sorted(client.items()):
+        for line_number, body in tick_bodies(source.split("\n")):
+            if "Instance.new" in body:
+                failures.append("%s builds an instance inside a tick body at line %d" % (path, line_number))
+
+    effects_source = client.get(effects_path, "")
+    if "[RelicRush Effects] boot" not in effects_source:
+        failures.append("Effects has no [RelicRush Effects] boot line")
+    if "Motion.every(\"effects\"" not in effects_source:
+        failures.append("Effects does not register its tick with Motion")
+    print("effects checked: %d pools, one shared tick" % len(pools))
+
+
 def main():
     check_requires()
     check_actions()
     check_services_started()
     check_stubs()
+    check_effects()
     if failures:
         for failure in failures:
             print("FAIL: " + failure)
