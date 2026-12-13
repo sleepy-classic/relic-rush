@@ -30,6 +30,14 @@ WorldPalette.Snow = Color3.fromRGB(232, 240, 248)
 WorldPalette.Ice = Color3.fromRGB(186, 214, 232)
 WorldPalette.Basalt = Color3.fromRGB(58, 54, 56)
 WorldPalette.Concrete = Color3.fromRGB(150, 148, 142)
+WorldPalette.Brick = Color3.fromRGB(150, 86, 68)
+WorldPalette.BrickPale = Color3.fromRGB(186, 146, 118)
+WorldPalette.BrickDark = Color3.fromRGB(110, 62, 52)
+WorldPalette.Cobble = Color3.fromRGB(124, 122, 118)
+WorldPalette.CobbleLight = Color3.fromRGB(162, 158, 150)
+WorldPalette.Limestone = Color3.fromRGB(198, 190, 168)
+WorldPalette.Mortar = Color3.fromRGB(184, 178, 166)
+WorldPalette.Iron = Color3.fromRGB(96, 98, 104)
 
 -- The material table. Builders pass one of these keys so a "Metal" part is
 -- always the same material and colour.
@@ -62,6 +70,15 @@ WorldPalette.Materials = {
 	Ice = { Material = Enum.Material.Ice, Color = WorldPalette.Ice },
 	Basalt = { Material = Enum.Material.Basalt, Color = WorldPalette.Basalt },
 	Concrete = { Material = Enum.Material.Concrete, Color = WorldPalette.Concrete },
+	Brick = { Material = Enum.Material.Brick, Color = WorldPalette.Brick },
+	BrickPale = { Material = Enum.Material.Brick, Color = WorldPalette.BrickPale },
+	BrickDark = { Material = Enum.Material.Brick, Color = WorldPalette.BrickDark },
+	Cobblestone = { Material = Enum.Material.Cobblestone, Color = WorldPalette.Cobble },
+	CobbleLight = { Material = Enum.Material.Cobblestone, Color = WorldPalette.CobbleLight },
+	Limestone = { Material = Enum.Material.Limestone, Color = WorldPalette.Limestone },
+	Mortar = { Material = Enum.Material.Concrete, Color = WorldPalette.Mortar },
+	Iron = { Material = Enum.Material.Metal, Color = WorldPalette.Iron },
+	CrystalDark = { Material = Enum.Material.Glass, Color = Color3.fromRGB(92, 150, 158) },
 }
 
 function WorldPalette.get(key)

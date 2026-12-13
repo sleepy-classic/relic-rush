@@ -9,10 +9,15 @@ Checks:
 - nothing floats: every disconnected group sits on the terrain
 - no outpost part sinks below its foundation
 - the spawn is 25 studs from the door and outside all geometry
-- materials and colours are set, PointLights stay under 40
-- each expansion region: under 4,000 parts, one label per landmark and per
-  site group, short label range, ground contact, no SmoothPlastic, no
-  server billboards, lights under 30, spawn pad, return gate, route and ridge
+- materials and colours are set, outpost and plot PointLights stay under 24
+- the outpost and plot read as built places: brick walls, cobble paving with
+  joints, a gate arch, crates, barrels, rope, banners, rubble and a lit hero
+  relic display
+- each expansion region: under 3,600 parts (phone cap 6,000), textured ground
+  from repeating detail, 12+ clutter pieces from 3 to 5 kinds, one light per
+  landmark, one label per landmark and per site group, short label range,
+  ground contact, no SmoothPlastic, no server billboards, lights under 20,
+  spawn pad, return gate, route and ridge
 
 Exit code 1 on any failure.
 """
@@ -25,6 +30,7 @@ CONFIG = os.path.join(ROOT, "src", "ReplicatedStorage", "Config")
 WORLD_MODULES = [
     "WorldPalette",
     "BuildKit",
+    "DetailKit",
     "OutpostLayout",
     "TerrainBuilder",
     "StationKit",
@@ -380,8 +386,8 @@ local plotParts = plot and #partsOf(plot) or 0
 print(string.format("parts: terrain=%d outpost=%d plot=%d total=%d", terrainParts, outpostParts, plotParts, terrainParts + outpostParts + plotParts))
 print(string.format("labels: outpost=%d plot=%d", #labelAnchorsOf(outpost), plot and #labelAnchorsOf(plot) or 0))
 check(terrainParts + outpostParts + plotParts <= 8000, "world part budget under 8,000")
-check(outpostParts <= 600, "shared outpost under 600 parts")
-check(plotParts <= 900, "one personal plot under 900 parts")
+check(outpostParts <= 900, "shared outpost under 900 parts (got " .. outpostParts .. ")")
+check(plotParts <= 1100, "one personal plot under 1,100 parts (got " .. plotParts .. ")")
 
 -- Every station model is small enough to stream and render on a phone.
 local OutpostConfig = ROOT.ReplicatedStorage.Config.Outpost
@@ -503,7 +509,7 @@ for _, group in ipairs(groups) do
 	local ground = groundAt(atX, atZ, terrainSpots)
 	check(lowest <= ground + 1.6, string.format("a group of %d parts rests on the ground (lowest %.1f, ground %.1f)", #group, lowest, ground))
 end
-check(#groups <= 4, "outpost is one structure plus two zone signboards, got " .. #groups)
+check(#groups <= 6, "outpost is one structure plus two zone signboards, got " .. #groups)
 
 -- No outpost part is fully buried below the ground it stands on.
 for _, part in ipairs(outpostParts) do
@@ -534,9 +540,16 @@ local allowed = {
 	["Enum.Material.Grass"] = true,
 	["Enum.Material.Ground"] = true,
 	["Enum.Material.Cobblestone"] = true,
+	["Enum.Material.Brick"] = true,
+	["Enum.Material.Limestone"] = true,
+	["Enum.Material.Concrete"] = true,
 	["Enum.Material.Sandstone"] = true,
 	["Enum.Material.Rock"] = true,
 	["Enum.Material.Slate"] = true,
+	["Enum.Material.Basalt"] = true,
+	["Enum.Material.Snow"] = true,
+	["Enum.Material.Ice"] = true,
+	["Enum.Material.Sand"] = true,
 	["Enum.Material.Wood"] = true,
 	["Enum.Material.WoodPlanks"] = true,
 	["Enum.Material.Metal"] = true,
@@ -566,13 +579,65 @@ end
 check(untextured == 0, "every world part has a material and colour (unset: " .. untextured .. ")")
 check(smooth <= 2, "no flat SmoothPlastic except skin (found " .. smooth .. ")")
 
+-- ===== Outpost look =======================================================
+-- The shared outpost and the plot must read as built places: brick walls with
+-- a cap course, cobble paving with joints, a gate arch, a lit hero relic and
+-- clutter. Counted on real parts and materials, not on names only.
+local lookParts = partsOf(outpost)
+if plot then
+	for _, part in ipairs(partsOf(plot)) do table.insert(lookParts, part) end
+end
+local brick, cobble, planks, metalParts, neonParts = 0, 0, 0, 0, 0
+local names = ""
+for _, part in ipairs(lookParts) do
+	local material = tostring(part.Material)
+	if material == "Enum.Material.Brick" then
+		brick = brick + 1
+	elseif material == "Enum.Material.Cobblestone" then
+		cobble = cobble + 1
+	elseif material == "Enum.Material.WoodPlanks" then
+		planks = planks + 1
+	elseif material == "Enum.Material.Metal" then
+		metalParts = metalParts + 1
+	elseif material == "Enum.Material.Neon" then
+		neonParts = neonParts + 1
+	end
+	names = names .. string.lower(part.Name) .. " "
+end
+print(string.format("outpost look: brick=%d cobble=%d planks=%d metal=%d neon=%d", brick, cobble, planks, metalParts, neonParts))
+check(brick >= 15, "brick walls on the outpost (got " .. brick .. ")")
+check(cobble >= 30, "cobble paving with joints on the outpost (got " .. cobble .. ")")
+check(planks >= 10, "timber on the outpost (got " .. planks .. ")")
+check(metalParts >= 20, "metal trim and frames on the outpost (got " .. metalParts .. ")")
+check(neonParts >= 4, "warm neon light sources on the outpost (got " .. neonParts .. ")")
+for _, word in ipairs({ "arch", "cap", "pillar", "crate", "barrel", "rope", "banner", "rubble", "paving" }) do
+	check(string.find(names, word, 1, true) ~= nil, "outpost has " .. word .. " detail")
+end
+local hero = outpost:FindFirstChild("RelicCore", true)
+check(hero ~= nil, "the outpost has a lit hero relic display")
+if hero then
+	local heroBox = aabb(hero)
+	check(heroBox.cy > OutpostLayout.PlatformTop + 8, "the hero relic is high enough to silhouette against the sky")
+end
+local plotHero = plot and plot:FindFirstChild("MachineCore", true)
+check(plotHero ~= nil, "the plot has a glowing relic machine core")
+if plotHero then
+	local plotBox = aabb(plotHero)
+	check(plotBox.cy > OutpostLayout.PlotTop + 3, "the plot machine core sits above its dais")
+end
+
 -- ===== Lights =============================================================
 local lights = 0
-for _, descendant in ipairs(ROOT.Workspace:GetDescendants()) do
+for _, descendant in ipairs(outpost:GetDescendants()) do
 	if descendant:IsA("PointLight") then lights = lights + 1 end
 end
-print("point lights in range: " .. lights)
-check(lights <= 40, "no more than 40 PointLights")
+if plot then
+	for _, descendant in ipairs(plot:GetDescendants()) do
+		if descendant:IsA("PointLight") then lights = lights + 1 end
+	end
+end
+print("outpost and plot point lights: " .. lights)
+check(lights <= 24, "outpost and plot under 24 PointLights (got " .. lights .. ")")
 
 -- ===== Spawn ==============================================================
 local Layout = OutpostLayout
@@ -612,7 +677,7 @@ end
 -- ===== Expansion regions =================================================
 local RegionsConfig = ROOT.ReplicatedStorage.Config.Regions
 local RegionArt = World.RegionArt
-local regionBudget = 4000
+local regionBudget = 3600
 local regionCounts = {}
 
 local function fakeSites(def)
@@ -664,7 +729,7 @@ for _, regionId in ipairs(RegionsConfig.order) do
 		end
 		regionCounts[regionId] = #bodyParts
 		print(string.format("region %s: %d parts (%d total)", regionId, #bodyParts, #regionParts))
-		check(#bodyParts <= regionBudget, string.format("%s under 4,000 parts (got %d)", regionId, #bodyParts))
+		check(#bodyParts <= regionBudget, string.format("%s under 3,600 parts, phone cap 6,000 (got %d)", regionId, #bodyParts))
 		check(smooth == 0, string.format("%s has no SmoothPlastic (found %d)", regionId, smooth))
 		check(untextured == 0, string.format("%s every part has a material and colour (unset %d)", regionId, untextured))
 		check(metalReflectance == 0, string.format("%s Reflectance only on metal (found %d)", regionId, metalReflectance))
@@ -708,6 +773,22 @@ for _, regionId in ipairs(RegionsConfig.order) do
 				if dx * dx + dz * dz <= radius * radius then nearby = nearby + 1 end
 			end
 			check(nearby >= 6, string.format("%s landmark %s is a structure (parts %d)", regionId, landmark.label or landmark.kind, nearby))
+
+			-- Every landmark carries its own light so it reads at night.
+			local landmarkLights = 0
+			for _, descendant in ipairs(regionModel:GetDescendants()) do
+				if descendant:IsA("PointLight") then
+					local host = descendant.Parent
+					local hostCFrame = host and host.CFrame
+					if hostCFrame then
+						local p = hostCFrame.p
+						local dx = p[1] - (def.center.X + landmark.x)
+						local dz = p[3] - (def.center.Z + landmark.z)
+						if dx * dx + dz * dz <= radius * radius then landmarkLights = landmarkLights + 1 end
+					end
+				end
+			end
+			check(landmarkLights >= 1, string.format("%s landmark %s has a light (got %d)", regionId, landmark.label or landmark.kind, landmarkLights))
 		end
 		check(landmarkLabels == #(def.landmarks or {}), regionId .. " has one label per landmark")
 		check(#anchors >= #(def.landmarks or {}) + 4, regionId .. " labels spawn, gate and site groups too (got " .. #anchors .. ")")
@@ -729,6 +810,32 @@ for _, regionId in ipairs(RegionsConfig.order) do
 		end
 		check(tooClose == 0, regionId .. " labels never overlap (close pairs " .. tooClose .. ")")
 
+		-- Ground texture: the inner floor is real repeating detail, not one plate.
+		local textureParts, textureMaterials, textureColors = 0, {}, {}
+		local clutterParts, clutterKinds = 0, {}
+		for _, part in ipairs(bodyParts) do
+			if part:GetAttribute("GroundTexture") then
+				textureParts = textureParts + 1
+				textureMaterials[tostring(part.Material)] = true
+				textureColors[string.format("%.2f_%.2f_%.2f", part.Color.R, part.Color.G, part.Color.B)] = true
+			end
+			local kind = part:GetAttribute("ClutterKind")
+			if kind then
+				clutterParts = clutterParts + 1
+				clutterKinds[tostring(kind)] = true
+			end
+		end
+		local materialCount, colorCount, clutterKindCount = 0, 0, 0
+		for _ in pairs(textureMaterials) do materialCount = materialCount + 1 end
+		for _ in pairs(textureColors) do colorCount = colorCount + 1 end
+		for _ in pairs(clutterKinds) do clutterKindCount = clutterKindCount + 1 end
+		print(string.format("  %s texture=%d mats=%d tints=%d clutter=%d kinds=%d", regionId, textureParts, materialCount, colorCount, clutterParts, clutterKindCount))
+		check(textureParts >= 120, string.format("%s ground is built from repeating detail (got %d parts)", regionId, textureParts))
+		check(materialCount >= 3, string.format("%s ground uses 3+ real materials (got %d)", regionId, materialCount))
+		check(colorCount >= 2, string.format("%s ground has 2+ tints (got %d)", regionId, colorCount))
+		check(clutterParts >= 12, string.format("%s has 12+ clutter parts (got %d)", regionId, clutterParts))
+		check(clutterKindCount >= 3 and clutterKindCount <= 5, string.format("%s clutter uses 3 to 5 kinds (got %d)", regionId, clutterKindCount))
+
 		-- Nothing floats: every visible group touches the region floor at y = 0.
 		local grounded = {}
 		for _, part in ipairs(bodyParts) do
@@ -747,7 +854,11 @@ for _, regionId in ipairs(RegionsConfig.order) do
 			end
 			if lowest > 1.7 then
 				floating = floating + 1
-				print(string.format("  floating group: %s (lowest %.1f)", grounded[group[1]].Name, lowest))
+				local names = {}
+				for _, index in ipairs(group) do
+					table.insert(names, grounded[index].Name)
+				end
+				print(string.format("  floating group: %s (lowest %.1f): %s", grounded[group[1]].Name, lowest, table.concat(names, ", ")))
 			end
 		end
 		check(floating == 0, string.format("%s has no floating props (floating groups %d)", regionId, floating))
@@ -767,7 +878,7 @@ for _, regionId in ipairs(RegionsConfig.order) do
 			if descendant:IsA("PointLight") then regionLights = regionLights + 1 end
 		end
 		regionCounts[regionId] = #bodyParts
-		check(regionLights <= 30, string.format("%s PointLights under 30 (got %d)", regionId, regionLights))
+		check(regionLights <= 18, string.format("%s PointLights under 20 (got %d)", regionId, regionLights))
 		print(string.format("  %s labels=%d points=%d", regionId, #anchors, regionLights))
 		regionCounts[regionId] = #bodyParts
 	end

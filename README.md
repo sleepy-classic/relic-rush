@@ -134,7 +134,8 @@ src/ServerScriptService/Services  Security, PlayerData, Scanner, Extraction, Rel
                                   Equipment, Research, Contract, Outpost, Region, Tutorial,
                                   Gravity, Prestige*, Event*, Leaderboard*, Purchase*
 src/ServerScriptService/World     WorldState, MeadowlandsBuilder, RegionBuilder, RegionArt,
-                                  LandmarkKit, TravelHub, SiteBuilder, OutpostBuilder
+                                  LandmarkKit, TravelHub, SiteBuilder, OutpostBuilder,
+                                  BuildKit, DetailKit (paving, walls, arches, props), WorldPalette
 src/StarterPlayer/.../Controllers App, HUD, Scanner, Extraction, Atmosphere, Panels (mapped to ReplicatedStorage)
 tools/                            install_rojo.sh, verify_place.py, make_tests.py, check_wiring.py,
                                   make_art_check.py (outpost + five regions)
@@ -166,6 +167,30 @@ tools/                            install_rojo.sh, verify_place.py, make_tests.p
 - Sell a find above $2,500 (confirm step), lock and unlock a relic.
 - Rejoin; confirm inventory, cash, research, settings and tutorial state.
 - Two players at once; confirm one claim belongs to one player.
+
+## Look pass (materials, shapes, light)
+
+A look-only rebuild. No balance, odds, relic table, price, save value, remote, HUD layout,
+tutorial step or control changed.
+
+- `World/DetailKit` is the shared look kit: paving with joints, brick walls with a cap course
+  and panel bays, pillars, round arches, door and window frames, crates, barrels, lamp posts,
+  banners, rope, rubble and contact shadows.
+- Outpost: brick walls, cobble paving, a lit gate arch, a hero relic display over the door,
+  crates, barrels, rope, banners and rubble. The plot has a walled cobble yard and a glowing
+  relic machine on a dais under an iron gantry.
+- Regions: the flat inner plate is now a jointed surface built from repeating detail
+  (sand ripples, snow crust and ice sheets, mossy flagstones, cracked basalt with glowing
+  seams, dark plates with crystal dust), plus 18 clutter pieces per region from 5 kinds,
+  shaped gates and spawn approaches, and one lit landmark each.
+- Lighting: `Future` technology, a warm key, a cool fill and one coloured rim per region
+  (amber, ice blue, green, red-orange, violet). Bloom is on light sources only.
+- Budgets: shared outpost 580 parts, personal plot 502, regions 1,544 to 1,640 parts each
+  (cap 6,000), 22 lights at the outpost and 9 to 12 per region (cap 20). StreamingEnabled on.
+
+The art check now proves, per region: 120+ ground detail parts in 3+ materials and 2+ tints,
+12+ clutter parts in 3 to 5 kinds, under 3,600 parts, under 20 PointLights, a light on every
+landmark, plus the outpost material and hero-shot rules.
 
 ## Juice pass (feedback and motion)
 

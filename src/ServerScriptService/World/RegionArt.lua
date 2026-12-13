@@ -1,11 +1,11 @@
 --!nocheck
 -- RegionArt: the art pass for the five expansion regions. Each region gets a
--- readable identity from one screenshot: its own ground, ridge, route, spawn
--- pad, return gate, five real landmarks and scattered dressing. Parts only,
--- real materials, Reflectance on metal only, Neon only for accents.
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-
+-- readable identity from one screenshot: a textured ground built from tiles,
+-- ridges and seams, its own ridge, route, shaped spawn gate, a return arch,
+-- five landmarks and real clutter. Textures are real Material plus repeating
+-- detail parts, so no surface is one flat plate. Parts only, no images.
 local BuildKit = require(script.Parent.BuildKit)
+local DetailKit = require(script.Parent.DetailKit)
 local LandmarkKit = require(script.Parent.LandmarkKit)
 
 local RegionArt = {}
@@ -17,30 +17,45 @@ local THEMES = {
 		ridge = { key = "Sandstone", color = Color3.fromRGB(188, 150, 96), dark = Color3.fromRGB(148, 114, 70) },
 		path = { key = "Sandstone", color = Color3.fromRGB(228, 202, 152) },
 		accent = "NeonAmber",
+		rim = Color3.fromRGB(255, 176, 96),
+		prop = { key = "WoodPlanks", color = Color3.fromRGB(158, 120, 84) },
+		stone = { key = "Sandstone", color = Color3.fromRGB(166, 132, 88) },
 	},
 	frostline = {
 		ground = { key = "Snow", color = Color3.fromRGB(232, 240, 248) },
 		ridge = { key = "Ice", color = Color3.fromRGB(184, 212, 232), dark = Color3.fromRGB(124, 156, 180) },
 		path = { key = "Cobblestone", color = Color3.fromRGB(198, 214, 226) },
 		accent = "NeonTeal",
+		rim = Color3.fromRGB(150, 214, 255),
+		prop = { key = "WoodPlanks", color = Color3.fromRGB(158, 138, 110) },
+		stone = { key = "StoneDark", color = Color3.fromRGB(132, 148, 164) },
 	},
 	overgrown = {
 		ground = { key = "Grass", color = Color3.fromRGB(82, 116, 70) },
 		ridge = { key = "Rock", color = Color3.fromRGB(70, 92, 64), dark = Color3.fromRGB(50, 66, 48) },
-		path = { key = "Gravel", color = Color3.fromRGB(128, 118, 90) },
+		path = { key = "Cobblestone", color = Color3.fromRGB(128, 118, 90) },
 		accent = "NeonTeal",
+		rim = Color3.fromRGB(140, 240, 150),
+		prop = { key = "WoodPlanks", color = Color3.fromRGB(124, 100, 72) },
+		stone = { key = "Cobblestone", color = Color3.fromRGB(108, 112, 96) },
 	},
 	voltic = {
 		ground = { key = "Basalt", color = Color3.fromRGB(58, 50, 52) },
 		ridge = { key = "Basalt", color = Color3.fromRGB(44, 38, 40), dark = Color3.fromRGB(30, 26, 28) },
 		path = { key = "Slate", color = Color3.fromRGB(54, 48, 50) },
 		accent = "NeonAmber",
+		rim = Color3.fromRGB(255, 110, 70),
+		prop = { key = "Iron", color = Color3.fromRGB(112, 104, 100) },
+		stone = { key = "Basalt", color = Color3.fromRGB(46, 40, 42) },
 	},
 	astral = {
 		ground = { key = "Slate", color = Color3.fromRGB(54, 48, 64) },
 		ridge = { key = "StoneDark", color = Color3.fromRGB(42, 38, 52), dark = Color3.fromRGB(30, 26, 38) },
 		path = { key = "Slate", color = Color3.fromRGB(98, 90, 118) },
 		accent = "NeonTeal",
+		rim = Color3.fromRGB(190, 150, 255),
+		prop = { key = "CrystalDark", color = Color3.fromRGB(120, 104, 152) },
+		stone = { key = "Slate", color = Color3.fromRGB(48, 42, 58) },
 	},
 }
 
@@ -56,6 +71,10 @@ local function randomFor(def)
 	end
 end
 
+local function shade(color, amount)
+	return DetailKit.shade(color, amount)
+end
+
 local function make(model, name, size, cframe, key, color, options)
 	local instance = BuildKit.part(model, name, size, cframe, key, options)
 	if color then
@@ -66,7 +85,9 @@ end
 
 -- A part whose bottom face sits on the region floor (y = 0 in local space).
 local function seated(model, name, size, origin, x, z, key, color, yaw, options)
-	local cframe = origin * CFrame.new(x, size.Y * 0.5, z)
+	options = options or {}
+	local lift = options.lift or 0
+	local cframe = origin * CFrame.new(x, lift + size.Y * 0.5, z)
 	if yaw and yaw ~= 0 then
 		cframe = cframe * CFrame.Angles(0, yaw, 0)
 	end
@@ -81,323 +102,276 @@ local function glowOf(def)
 	return def.palette.glow
 end
 
--- The region floor: a thick plate whose top face is y = 0, so every other
--- builder can seat a part with centre y = height / 2.
+-- ===== Textured ground ====================================================
+-- A base plate with a tiled surface over the play area. Every tile carries a
+-- joint, a tint of its own and a real material, so the floor is not one plane.
 local function groundPlate(model, def, theme, origin)
-	return make(model, "GroundPlate", Vector3.new(def.size.X - 40, 4, def.size.Z - 40), origin * CFrame.new(0, -2, 0), theme.ground.key, theme.ground.color)
+	return make(model, "GroundBase", Vector3.new(def.size.X - 40, 4, def.size.Z - 40), origin * CFrame.new(0, -2, 0), theme.ground.key, theme.ground.color)
 end
 
--- ===== Ground ==============================================================
+local function tileField(model, theme, origin, opts)
+	opts = opts or {}
+	local color = opts.color or theme.ground.color
+	return DetailKit.paving(model, origin, {
+		width = opts.width or 364,
+		depth = opts.depth or 364,
+		x = opts.x or 0,
+		z = opts.z or 0,
+		slabX = opts.slabX or 28,
+		slabZ = opts.slabZ or 28,
+		joint = opts.joint or 0.55,
+		y = opts.y or 0.15,
+		key = opts.key or theme.ground.key,
+		colors = { color, shade(color, 0.07), shade(color, -0.08), shade(color, 0.03) },
+		seed = opts.seed or 101,
+		name = opts.name or "GroundTile",
+	})
+end
+
 local groundDetail = {}
 
 groundDetail.desert = function(model, def, theme, origin, random)
 	groundPlate(model, def, theme, origin)
-	-- Long dunes: a chain of low domes with a sandstone crest.
-	for index = 1, 9 do
-		local angle = random() * math.pi * 2
-		local radius = 110 + random() * 210
-		local x = math.cos(angle) * radius
-		local z = math.sin(angle) * radius
-		local length = 70 + random() * 90
-		local height = 7 + random() * 7
-		local dune = BuildKit.ball(model, "Dune", Vector3.new(length, height, 44 + random() * 26), origin * CFrame.new(x, 0, z) * CFrame.Angles(0, angle, 0), "Sand", {
-			canCollide = false,
-			castShadow = true,
-		})
-		dune.Color = theme.ground.color
-		make(model, "DuneCrest", Vector3.new(length * 0.5, 1.2, 5), origin * CFrame.new(x, height * 0.42, z) * CFrame.Angles(0, angle, 0), "Sandstone", theme.ridge.color, {
-			canCollide = false,
-		})
-	end
-	-- Sandstone shelves half buried in the sand.
-	for index = 1, 8 do
-		local angle = random() * math.pi * 2
-		local radius = 80 + random() * 240
-		local size = Vector3.new(8 + random() * 12, 4 + random() * 5, 5 + random() * 7)
-		seated(model, "SandstoneShelf", size, origin, math.cos(angle) * radius, math.sin(angle) * radius, "Sandstone", theme.ridge.color, angle + 0.4, {
-			canCollide = true,
-		})
-	end
-	-- Dead trees: a leaning trunk with three bare branches.
-	for index = 1, 6 do
-		local angle = random() * math.pi * 2
-		local radius = 130 + random() * 190
-		local x, z = math.cos(angle) * radius, math.sin(angle) * radius
-		local lean = CFrame.Angles(math.rad(random() * 8 - 4), angle, math.rad(random() * 10 - 5))
-		local trunk = make(model, "DeadTrunk", Vector3.new(1.6, 9 + random() * 4, 1.6), origin * CFrame.new(x, 4.8, z) * lean, "WoodDark", Color3.fromRGB(96, 76, 54))
-		for branch = 1, 3 do
-			local branchCFrame = trunk.CFrame * CFrame.new(0, 3 + branch * 1.4, 0) * CFrame.Angles(0, branch * 2.1, math.rad(46 + branch * 6))
-			make(model, "DeadBranch", Vector3.new(0.7, 3.4, 0.7), branchCFrame * CFrame.new(0, 1.7, 0), "WoodDark", Color3.fromRGB(88, 70, 50), {
+	tileField(model, theme, origin, { key = "Sandstone", seed = 101 })
+	-- Wind ripples: long low ridges across the sand, in rows.
+	for row = 1, 9 do
+		local z = -160 + row * 35
+		for segment = 1, 3 do
+			local x = -110 + segment * 78 + (random() - 0.5) * 18
+			local ridge = seated(model, "GroundRipple", Vector3.new(52, 0.7, 3.2), origin, x, z + (random() - 0.5) * 7, "Sandstone", shade(theme.ground.color, 0.09), math.rad(random() * 12 - 6), {
 				canCollide = false,
+				castShadow = false,
 			})
+			ridge.CanQuery = false
 		end
 	end
-	-- Collapsed caravan: a broken cart, a fallen mast and a cargo crate.
-	local cartBase = origin * CFrame.new(-90, 0, 46)
-	make(model, "CartBed", Vector3.new(11, 0.9, 5.5), cartBase * CFrame.new(0, 1.6, 0) * CFrame.Angles(math.rad(12), 0, math.rad(16)), "WoodPlanks", Color3.fromRGB(146, 112, 78))
-	for wheel = 1, 2 do
-		local hoop = BuildKit.cylinder(model, "CartWheel", Vector3.new(0.8, 3.6, 3.6), cartBase * CFrame.new(wheel * 4 - 2.4, 1.5, -3) * CFrame.Angles(0, 0, math.rad(90)) * CFrame.Angles(0, math.rad(20), 0), "WoodDark", {
+	-- Hardpan plates where the sand has blown clear.
+	for index = 1, 8 do
+		local angle = random() * math.pi * 2
+		local radius = 40 + random() * 150
+		seated(model, "GroundHardpan", Vector3.new(16 + random() * 10, 0.35, 10 + random() * 8), origin, math.cos(angle) * radius, math.sin(angle) * radius, "Sandstone", shade(theme.ridge.color, -0.1), random() * math.pi, {
 			canCollide = false,
+			castShadow = false,
 		})
-		hoop.Color = Color3.fromRGB(110, 86, 60)
 	end
-	local mast = make(model, "CaravanMast", Vector3.new(0.8, 14, 0.8), cartBase * CFrame.new(6, 2.4, 4) * CFrame.Angles(0, 0, math.rad(64)), "Wood", Color3.fromRGB(120, 94, 64))
-	make(model, "CaravanCloth", Vector3.new(6, 0.4, 4), mast.CFrame * CFrame.new(0, 3.2, 0), "Cloth", Color3.fromRGB(196, 168, 122), {
-		canCollide = false,
-	})
-	make(model, "CargoCrate", Vector3.new(4.4, 3.4, 4.4), cartBase * CFrame.new(-8, 1.7, -3) * CFrame.Angles(0, 0.5, 0), "WoodPlanks", Color3.fromRGB(158, 120, 84))
-	make(model, "CrateBand", Vector3.new(4.8, 0.5, 4.8), cartBase * CFrame.new(-8, 3.2, -3) * CFrame.Angles(0, 0.5, 0), "MetalDark", Color3.fromRGB(92, 82, 70), {
-		canCollide = false,
-	})
+	-- Stone ridge slabs breaking the surface.
+	for index = 1, 7 do
+		local angle = random() * math.pi * 2
+		local radius = 60 + random() * 120
+		seated(model, "GroundRidgeSlab", Vector3.new(8 + random() * 8, 0.8, 4 + random() * 4), origin, math.cos(angle) * radius, math.sin(angle) * radius, "Sandstone", theme.ridge.dark, random() * math.pi)
+	end
+	for index = 1, 6 do
+		local angle = random() * math.pi * 2
+		local radius = 30 + random() * 150
+		seated(model, "GroundCrack", Vector3.new(9 + random() * 8, 0.1, 0.5), origin, math.cos(angle) * radius, math.sin(angle) * radius, "Sandstone", shade(theme.ridge.dark, -0.25), random() * math.pi, {
+			canCollide = false,
+			castShadow = false,
+		})
+	end
+	-- Pale limestone pebbles catch the low sun and break the sand colour.
+	for index = 1, 7 do
+		local angle = random() * math.pi * 2
+		local radius = 24 + random() * 150
+		local x, z = math.cos(angle) * radius, math.sin(angle) * radius
+		for chip = 1, 3 do
+			local size = 0.8 + random() * 1.2
+			local pebble = BuildKit.ball(model, "GroundPebble", Vector3.new(size * 1.3, size * 0.7, size), origin * CFrame.new(x + (random() - 0.5) * 4, size * 0.3, z + (random() - 0.5) * 4) * CFrame.Angles(random(), random(), random()), "Limestone", {
+				canCollide = false,
+				castShadow = false,
+			})
+			pebble.Color = Color3.fromRGB(206, 190, 160)
+			pebble.CanQuery = false
+		end
+	end
 end
 
 groundDetail.frostline = function(model, def, theme, origin, random)
 	groundPlate(model, def, theme, origin)
-	-- Snow drifts and bare rock where the wind scours the ground.
+	tileField(model, theme, origin, { key = "Snow", color = Color3.fromRGB(226, 236, 246), seed = 202 })
+	-- Snow crust plates with a raised edge and a thin joint.
 	for index = 1, 10 do
 		local angle = random() * math.pi * 2
-		local radius = 100 + random() * 220
-		local drift = BuildKit.ball(model, "SnowDrift", Vector3.new(40 + random() * 60, 4 + random() * 5, 24 + random() * 30), origin * CFrame.new(math.cos(angle) * radius, 0.4, math.sin(angle) * radius) * CFrame.Angles(0, angle, 0), "Snow", {
+		local radius = 30 + random() * 150
+		local plate = seated(model, "GroundCrust", Vector3.new(14 + random() * 12, 0.5, 10 + random() * 9), origin, math.cos(angle) * radius, math.sin(angle) * radius, "Snow", Color3.fromRGB(240, 247, 253), random() * math.pi, {
+			canCollide = false,
+			castShadow = false,
+		})
+		plate.CanQuery = false
+	end
+	-- Ice sheets: clear, slightly scuffed.
+	for index = 1, 8 do
+		local angle = random() * math.pi * 2
+		local radius = 46 + random() * 130
+		local sheet = seated(model, "GroundIce", Vector3.new(16 + random() * 14, 0.3, 11 + random() * 10), origin, math.cos(angle) * radius, math.sin(angle) * radius, "Ice", Color3.fromRGB(196, 226, 244), random() * math.pi, {
+			canCollide = false,
+			castShadow = false,
+			transparency = 0.2,
+		})
+		sheet.CanQuery = false
+	end
+	-- Drift ridges.
+	for index = 1, 8 do
+		local angle = random() * math.pi * 2
+		local radius = 70 + random() * 120
+		local drift = BuildKit.ball(model, "GroundDrift", Vector3.new(30 + random() * 22, 3.4, 14 + random() * 8), origin * CFrame.new(math.cos(angle) * radius, 0.5, math.sin(angle) * radius) * CFrame.Angles(0, angle, 0), "Snow", {
 			canCollide = false,
 		})
-		drift.Color = Color3.fromRGB(238, 245, 252)
+		drift.Color = Color3.fromRGB(236, 244, 252)
 	end
 	for index = 1, 7 do
 		local angle = random() * math.pi * 2
-		local radius = 90 + random() * 250
-		local size = Vector3.new(9 + random() * 10, 5 + random() * 7, 7 + random() * 9)
-		seated(model, "BareRock", size, origin, math.cos(angle) * radius, math.sin(angle) * radius, "StoneDark", theme.ridge.dark, angle, {
-			canCollide = true,
+		local radius = 30 + random() * 150
+		seated(model, "GroundCrack", Vector3.new(10 + random() * 8, 0.09, 0.45), origin, math.cos(angle) * radius, math.sin(angle) * radius, "Ice", Color3.fromRGB(124, 156, 180), random() * math.pi, {
+			canCollide = false,
+			castShadow = false,
 		})
 	end
-	-- Ice crags: clear shards that catch the cold light.
-	for index = 1, 14 do
+	-- Glassy shards of old ice sheet stand proud of the crust.
+	for index = 1, 6 do
 		local angle = random() * math.pi * 2
-		local radius = 70 + random() * 270
-		local height = 4 + random() * 9
-		local shard = make(model, "IceCrag", Vector3.new(2 + random() * 2, height, 1.6 + random() * 2), origin * CFrame.new(math.cos(angle) * radius, height * 0.5, math.sin(angle) * radius) * CFrame.Angles(math.rad(random() * 18 - 9), angle, math.rad(random() * 22 - 11)), "Ice", {
-			canCollide = false,
-		})
-		shard.Color = Color3.fromRGB(196, 226, 244)
-		shard.Transparency = 0.15
-	end
-	-- Frozen masts: a pole in a snow mound with an ice cap.
-	for index = 1, 5 do
-		local angle = index * 1.25
-		local radius = 150 + (index % 3) * 60
+		local radius = 30 + random() * 140
 		local x, z = math.cos(angle) * radius, math.sin(angle) * radius
-		seated(model, "MastMound", Vector3.new(6, 1.6, 6), origin, x, z, "Snow", Color3.fromRGB(232, 240, 246))
-		make(model, "FrozenMast", Vector3.new(0.8, 16, 0.8), origin * CFrame.new(x, 8, z), "Metal", Color3.fromRGB(142, 156, 170), {
-			reflectance = 0.2,
-		})
-		local cap = make(model, "MastIceCap", Vector3.new(1.6, 2.4, 1.6), origin * CFrame.new(x, 17, z) * CFrame.Angles(0, 0.6, 0), "Ice", Color3.fromRGB(204, 232, 246), {
-			canCollide = false,
-		})
-		cap.Transparency = 0.1
+		for shard = 1, 2 do
+			local height = 1.6 + random() * 2.4
+			local piece = seated(model, "GroundShard", Vector3.new(1 + random(), height, 0.8 + random()), origin, x + shard * 1.4, z, "Glass", Color3.fromRGB(186, 222, 240), random() * math.pi, {
+				canCollide = false,
+				castShadow = false,
+				transparency = 0.2,
+			})
+			piece.CanQuery = false
+		end
 	end
-	-- Research crate stack left by the survey team.
-	local crate = origin * CFrame.new(150, 0, 60)
-	make(model, "SupplyCrate", Vector3.new(4, 3, 3.4), crate * CFrame.new(0, 1.5, 0) * CFrame.Angles(0, 0.3, 0), "WoodPlanks", Color3.fromRGB(158, 138, 110))
-	make(model, "SupplyCrateTop", Vector3.new(3.4, 2.4, 3), crate * CFrame.new(0.4, 3.8, 0.2) * CFrame.Angles(0, -0.2, 0), "Metal", Color3.fromRGB(126, 146, 164), {
-		reflectance = 0.15,
-	})
-	make(model, "CrateLamp", Vector3.new(1, 1, 1), crate * CFrame.new(0, 5.6, 0), "NeonTeal", Color3.fromRGB(160, 228, 244), {
-		canCollide = false,
-	})
 end
 
 groundDetail.overgrown = function(model, def, theme, origin, random)
 	groundPlate(model, def, theme, origin)
-	-- Jungle floor: low mounds, leaf litter patches and ferns.
-	for index = 1, 12 do
-		local angle = random() * math.pi * 2
-		local radius = 80 + random() * 240
-		local mound = BuildKit.ball(model, "JungleMound", Vector3.new(36 + random() * 40, 4 + random() * 4, 26 + random() * 28), origin * CFrame.new(math.cos(angle) * radius, 0.2, math.sin(angle) * radius) * CFrame.Angles(0, angle, 0), "Grass", {
-			canCollide = false,
-		})
-		mound.Color = Color3.fromRGB(74, 106, 62)
-	end
+	tileField(model, theme, origin, { key = "Cobblestone", color = Color3.fromRGB(122, 130, 112), seed = 303 })
+	-- Mossy flagstones: raised stones with green on them.
 	for index = 1, 10 do
 		local angle = random() * math.pi * 2
-		local radius = 60 + random() * 280
-		seated(model, "Litter", Vector3.new(6 + random() * 8, 0.3, 5 + random() * 8), origin, math.cos(angle) * radius, math.sin(angle) * radius, "Dirt", Color3.fromRGB(104, 86, 62), angle, {
-			canCollide = false,
-		})
-	end
-	-- Roots that break out of the ground and arch over a fallen log.
-	for index = 1, 8 do
-		local angle = random() * math.pi * 2
-		local radius = 90 + random() * 240
+		local radius = 30 + random() * 140
 		local x, z = math.cos(angle) * radius, math.sin(angle) * radius
-		local root = make(model, "Root", Vector3.new(1.4, 8 + random() * 8, 1.4), origin * CFrame.new(x, 3, z) * CFrame.Angles(math.rad(34 + random() * 20), angle, 0), "WoodDark", Color3.fromRGB(88, 70, 48))
-		root.CanCollide = false
-		root.Name = "Root"
-	end
-	local log = make(model, "FallenLog", Vector3.new(20, 3.6, 3.6), origin * CFrame.new(120, 1.8, -70) * CFrame.Angles(0, 0.8, 0), "Wood", Color3.fromRGB(108, 84, 58))
-	BuildKit.cylinder(model, "LogEnd", Vector3.new(3.4, 3.6, 3.6), log.CFrame * CFrame.new(10, 0, 0) * CFrame.Angles(0, 0, math.rad(90)), "WoodDark", {
-		canCollide = false,
-	})
-	for index = 1, 4 do
-		local offset = (index - 2.5) * 4
-		make(model, "LogMoss", Vector3.new(3, 0.5, 2), log.CFrame * CFrame.new(offset, 2, 0), "Grass", Color3.fromRGB(96, 132, 74), {
-			canCollide = false,
-		})
-	end
-	-- Fallen statue: a plinth with the body, head and a broken arm on the floor.
-	local statue = origin * CFrame.new(-140, 0, -40)
-	seated(model, "StatuePlinth", Vector3.new(10, 2.4, 10), origin, -140, -40, "StoneDark", theme.ridge.dark)
-	make(model, "StatueBody", Vector3.new(6, 2.6, 14), statue * CFrame.new(0, 3.4, 0) * CFrame.Angles(math.rad(78), math.rad(14), 0), "Stone", Color3.fromRGB(150, 150, 138))
-	make(model, "StatueHead", Vector3.new(3.4, 3.4, 3.4), statue * CFrame.new(0.4, 1.8, -9) * CFrame.Angles(math.rad(30), math.rad(40), math.rad(15)), "Stone", Color3.fromRGB(158, 156, 144))
-	make(model, "StatueArm", Vector3.new(2.2, 2.2, 7), statue * CFrame.new(3.6, 1.1, 5) * CFrame.Angles(0, math.rad(34), math.rad(6)), "Stone", Color3.fromRGB(146, 146, 134))
-	make(model, "StatueMoss", Vector3.new(4, 0.4, 5), statue * CFrame.new(-0.4, 4.8, 2), "Grass", Color3.fromRGB(92, 128, 70), {
-		canCollide = false,
-	})
-
-	-- Light shafts: tall, very faint cones under the canopy gaps.
-	for index = 1, 4 do
-		local angle = index * 1.5
-		local radius = 140 + index * 20
-		local shaft = make(model, "LightShaft", Vector3.new(10, 60, 10), origin * CFrame.new(math.cos(angle) * radius, 30, math.sin(angle) * radius) * CFrame.Angles(math.rad(6), angle, math.rad(4)), "Glass", Color3.fromRGB(226, 240, 168), {
-			canCollide = false,
-			canQuery = false,
+		seated(model, "GroundFlagstone", Vector3.new(11 + random() * 8, 0.45, 8 + random() * 6), origin, x, z, "Cobblestone", theme.stone.color, random() * math.pi, {
 			castShadow = false,
 		})
-		shaft.Transparency = 0.84
+		local moss = seated(model, "GroundMoss", Vector3.new(7 + random() * 4, 0.16, 5 + random() * 3), origin, x + 1, z - 0.6, "Grass", Color3.fromRGB(92, 132, 72), random() * math.pi, {
+			canCollide = false,
+			castShadow = false,
+		})
+		moss.CanQuery = false
+	end
+	for index = 1, 9 do
+		local angle = random() * math.pi * 2
+		local radius = 24 + random() * 150
+		local patch = seated(model, "GroundLitter", Vector3.new(7 + random() * 6, 0.18, 5 + random() * 5), origin, math.cos(angle) * radius, math.sin(angle) * radius, "Dirt", Color3.fromRGB(104, 86, 62), random() * math.pi, {
+			canCollide = false,
+			castShadow = false,
+		})
+		patch.CanQuery = false
+	end
+	-- Roots that break out of the joints and run over the stones.
+	for index = 1, 8 do
+		local angle = random() * math.pi * 2
+		local radius = 40 + random() * 140
+		local root = make(model, "GroundRoot", Vector3.new(0.9, 0.5, 9 + random() * 7), origin * CFrame.new(math.cos(angle) * radius, 0.32, math.sin(angle) * radius) * CFrame.Angles(0, angle + random(), 0), "WoodDark", Color3.fromRGB(88, 70, 48), {
+			canCollide = false,
+			castShadow = false,
+		})
+		root.CanQuery = false
+	end
+	for index = 1, 6 do
+		local angle = random() * math.pi * 2
+		local radius = 40 + random() * 130
+		local ball = seated(model, "GroundStone", Vector3.new(2.4, 1.2, 2), origin, math.cos(angle) * radius, math.sin(angle) * radius, "Cobblestone", Color3.fromRGB(118, 122, 106), random() * math.pi, {
+			canCollide = false,
+		})
+		ball.CanQuery = false
 	end
 end
 
 groundDetail.voltic = function(model, def, theme, origin, random)
 	groundPlate(model, def, theme, origin)
-	-- Black rock shelves over the basin floor.
+	tileField(model, theme, origin, { key = "Basalt", color = Color3.fromRGB(52, 46, 48), seed = 404 })
+	-- Raised basalt plates, cracked apart.
 	for index = 1, 10 do
 		local angle = random() * math.pi * 2
-		local radius = 70 + random() * 260
-		local size = Vector3.new(12 + random() * 18, 3 + random() * 5, 8 + random() * 14)
-		seated(model, "BlackShelf", size, origin, math.cos(angle) * radius, math.sin(angle) * radius, "Basalt", Color3.fromRGB(48, 42, 44), angle + 0.3, {
-			canCollide = true,
-		})
-	end
-	-- Glowing lava cracks: thin Neon seams that follow the ground.
-	for index = 1, 26 do
-		local angle = random() * math.pi * 2
-		local radius = 50 + random() * 290
-		local crack = seated(model, "LavaCrack", Vector3.new(2 + random() * 8, 0.24, 0.6 + random() * 0.8), origin, math.cos(angle) * radius, math.sin(angle) * radius, "NeonAmber", glowOf(def), random() * math.pi, {
-			canCollide = false,
-			canQuery = false,
+		local radius = 28 + random() * 150
+		seated(model, "GroundPlate", Vector3.new(12 + random() * 10, 0.6, 9 + random() * 8), origin, math.cos(angle) * radius, math.sin(angle) * radius, "Basalt", theme.stone.color, random() * math.pi, {
 			castShadow = false,
 		})
-		if crack then
-			crack.Transparency = 0.05
-		end
 	end
-	-- Metal pylons: a lattice mast with a warm lamp.
-	for index = 1, 6 do
-		local angle = index * 1.05
-		local radius = 120 + (index % 4) * 55
-		local x, z = math.cos(angle) * radius, math.sin(angle) * radius
-		seated(model, "PylonFoot", Vector3.new(5, 1.2, 5), origin, x, z, "MetalDark", Color3.fromRGB(54, 48, 50))
-		for leg = 1, 3 do
-			local legAngle = leg * 2.09
-			make(model, "PylonLeg", Vector3.new(0.7, 20, 0.7), origin * CFrame.new(x + math.cos(legAngle) * 1.6, 10, z + math.sin(legAngle) * 1.6) * CFrame.Angles(0, 0, math.rad(math.cos(legAngle) * 4)), "Metal", Color3.fromRGB(112, 104, 100), {
-				reflectance = 0.25,
-			})
-		end
-		make(model, "PylonRing", Vector3.new(4.4, 0.5, 4.4), origin * CFrame.new(x, 16, z), "MetalDark", Color3.fromRGB(70, 62, 62), {
+	-- Glowing seams along the joints between plates.
+	for row = 1, 11 do
+		local z = -150 + row * 27
+		local length = 120 + random() * 120
+		local x = (random() - 0.5) * 90
+		local seam = seated(model, "GroundSeam", Vector3.new(length, 0.16, 0.55), origin, x, z, theme.accent, glowOf(def), math.rad(random() * 8 - 4), {
 			canCollide = false,
+			castShadow = false,
 		})
-		make(model, "PylonLamp", Vector3.new(1.4, 1.4, 1.4), origin * CFrame.new(x, 20.6, z), "NeonAmber", glowOf(def), {
+		seam.CanQuery = false
+	end
+	-- Ash patches and small vents.
+	for index = 1, 8 do
+		local angle = random() * math.pi * 2
+		local radius = 30 + random() * 140
+		seated(model, "GroundAsh", Vector3.new(9 + random() * 7, 0.22, 7 + random() * 5), origin, math.cos(angle) * radius, math.sin(angle) * radius, "Slate", Color3.fromRGB(38, 34, 36), random() * math.pi, {
 			canCollide = false,
+			castShadow = false,
 		})
 	end
-	-- Vent steam: a low cone with a puff column.
 	for index = 1, 5 do
 		local angle = random() * math.pi * 2
-		local radius = 100 + random() * 220
+		local radius = 50 + random() * 120
 		local x, z = math.cos(angle) * radius, math.sin(angle) * radius
-		seated(model, "SteamVent", Vector3.new(6, 2, 6), origin, x, z, "Basalt", Color3.fromRGB(40, 34, 36))
-		for puff = 1, 4 do
-			local size = 8 - puff
-			local chunk = make(model, "SteamPuff", Vector3.new(size, size * 0.7, size), origin * CFrame.new(x, 4 + puff * 4, z) * CFrame.Angles(0, angle + puff, 0), "Glass", Color3.fromRGB(232, 228, 224), {
-				canCollide = false,
-				canQuery = false,
-				castShadow = false,
-			})
-			chunk.Transparency = 0.6 + puff * 0.06
-			chunk:SetAttribute("ArtFloating", true)
-		end
+		seated(model, "GroundVentRim", Vector3.new(4.4, 0.7, 4), origin, x, z, "Basalt", Color3.fromRGB(34, 30, 32), random())
+		local mouth = seated(model, "GroundVent", Vector3.new(2.4, 0.3, 2.2), origin, x, z, "NeonAmber", glowOf(def), random(), {
+			canCollide = false,
+			castShadow = false,
+		})
+		mouth.CanQuery = false
 	end
 end
 
 groundDetail.astral = function(model, def, theme, origin, random)
 	groundPlate(model, def, theme, origin)
-	-- Dark ground plates split by pale seams.
+	tileField(model, theme, origin, { key = "Slate", color = Color3.fromRGB(50, 44, 60), seed = 505 })
+	-- Dark rock plates split by pale seams.
 	for index = 1, 9 do
 		local angle = random() * math.pi * 2
-		local radius = 80 + random() * 250
-		local size = Vector3.new(14 + random() * 16, 2.4 + random() * 3, 10 + random() * 14)
-		seated(model, "DarkPlate", size, origin, math.cos(angle) * radius, math.sin(angle) * radius, "StoneDark", theme.ridge.dark, angle, {
-			canCollide = true,
-		})
-	end
-	-- Floating stones: deliberate, and flagged so the art check allows them.
-	for index = 1, 16 do
-		local angle = random() * math.pi * 2
-		local radius = 60 + random() * 280
-		local size = 2 + random() * 4
-		local height = 7 + random() * 16
-		local stone = make(model, "FloatingStone", Vector3.new(size, size * (0.6 + random()), size), origin * CFrame.new(math.cos(angle) * radius, height, math.sin(angle) * radius) * CFrame.Angles(random(), angle, random()), "Rock", theme.ridge.color, {
-			canCollide = false,
-			canQuery = false,
-		})
-		stone:SetAttribute("ArtFloating", true)
-		local stoneGlow = make(model, "StoneGlow", Vector3.new(0.6, 0.6, 0.6), stone.CFrame * CFrame.new(0, -size * 0.6, 0), "NeonTeal", glowOf(def), {
-			canCollide = false,
-			canQuery = false,
+		local radius = 30 + random() * 150
+		seated(model, "GroundPlate", Vector3.new(13 + random() * 9, 0.55, 9 + random() * 7), origin, math.cos(angle) * radius, math.sin(angle) * radius, "StoneDark", theme.ridge.dark, random() * math.pi, {
 			castShadow = false,
 		})
-		stoneGlow:SetAttribute("ArtFloating", true)
 	end
-	-- Glowing crystal clusters: a base rock with three Neon blades.
-	for index = 1, 14 do
+	for index = 1, 7 do
 		local angle = random() * math.pi * 2
-		local radius = 55 + random() * 285
-		local x, z = math.cos(angle) * radius, math.sin(angle) * radius
-		seated(model, "CrystalBase", Vector3.new(3.4, 1.2, 3.4), origin, x, z, "StoneDark", theme.ridge.dark)
-		for blade = 1, 3 do
-			local height = 2.6 + random() * 3.4
-			make(model, "CrystalBlade", Vector3.new(0.9, height, 0.9), origin * CFrame.new(x + math.cos(blade * 2.1) * 0.9, 1.2 + height * 0.5, z + math.sin(blade * 2.1) * 0.9) * CFrame.Angles(math.rad(random() * 16 - 8), blade * 2.1, math.rad(random() * 18 - 9)), "NeonTeal", glowOf(def), {
-				canCollide = false,
-			})
-		end
+		local radius = 40 + random() * 140
+		local seam = seated(model, "GroundSeam", Vector3.new(12 + random() * 10, 0.12, 0.5), origin, math.cos(angle) * radius, math.sin(angle) * radius, "Limestone", Color3.fromRGB(150, 142, 176), random() * math.pi, {
+			canCollide = false,
+			castShadow = false,
+		})
+		seam.CanQuery = false
 	end
-	-- Star field: tiny Neon points high above the crater, flagged as floaters.
-	local stars = Instance.new("Part")
-	stars.Name = "StarField"
-	stars.Size = Vector3.new(0.3, 0.3, 0.3)
-	stars.CFrame = origin * CFrame.new(0, 180, 0)
-	stars.Color = Color3.fromRGB(240, 236, 255)
-	stars.Material = Enum.Material.Neon
-	stars.Anchored = true
-	stars.CanCollide = false
-	stars.CanQuery = false
-	stars.CastShadow = false
-	stars.Transparency = 1
-	stars.Parent = model
-	for index = 1, 36 do
+	-- Crushed crystal dust: small bright chips caught in the rock.
+	for index = 1, 26 do
 		local angle = random() * math.pi * 2
-		local radius = 120 + random() * 420
-		local star = Instance.new("Part")
-		star.Name = "Star"
-		star.Size = Vector3.new(1, 1, 1)
-		star.CFrame = origin * CFrame.new(math.cos(angle) * radius, 150 + random() * 90, math.sin(angle) * radius)
-		star.Color = Color3.fromRGB(238, 234, 255)
-		star.Material = Enum.Material.Neon
-		star.Anchored = true
-		star.CanCollide = false
-		star.CanQuery = false
-		star.CastShadow = false
-		star.Parent = model
-		star:SetAttribute("ArtFloating", true)
+		local radius = 20 + random() * 155
+		local size = 0.5 + random() * 0.9
+		local chip = BuildKit.ball(model, "GroundCrystalDust", Vector3.new(size, size * 0.7, size), origin * CFrame.new(math.cos(angle) * radius, 0.2, math.sin(angle) * radius) * CFrame.Angles(random(), random(), random()), "Glass", {
+			canCollide = false,
+			castShadow = false,
+		})
+		chip.Color = (index % 4 == 0) and glowOf(def) or Color3.fromRGB(178, 200, 214)
+		chip.CanQuery = false
+	end
+	for index = 1, 8 do
+		local angle = random() * math.pi * 2
+		local radius = 40 + random() * 130
+		local rock = seated(model, "GroundRock", Vector3.new(2.6, 1.4, 2.2), origin, math.cos(angle) * radius, math.sin(angle) * radius, "Slate", Color3.fromRGB(58, 52, 70), random() * math.pi, {
+			canCollide = false,
+		})
+		rock.CanQuery = false
 	end
 end
 
@@ -422,6 +396,12 @@ local function buildRidge(model, def, theme, origin)
 			seated(model, "RidgeBack", Vector3.new(width * 0.9, backHeight, 12), origin, x + math.cos(angle) * 14, z + math.sin(angle) * 14, theme.ridge.key, theme.ridge.dark, -angle + math.pi * 0.5, {
 				canCollide = true,
 			})
+			-- A cap stone on every third segment so the skyline is not flat.
+			if index % 3 == 0 then
+				seated(model, "RidgeCap", Vector3.new(width * 0.6, 3, 12), origin, x, z, theme.ridge.key, theme.ridge.dark, -angle + 1.5708, {
+					canCollide = true,
+				})
+			end
 		end
 	end
 end
@@ -448,16 +428,33 @@ local function pathSlabs(model, def, theme, origin, fromX, fromZ, toX, toZ, name
 			slab.CanQuery = false
 		end
 	end
-	-- Route posts: a short metal stake with a white top every 48 studs.
+	-- Route posts: a short metal stake with a white cap every 48 studs.
 	for index = 1, math.floor(distance / 48) do
 		local t = index / math.max(1, math.floor(distance / 48) + 1)
 		local x = fromX + dx * t + math.cos(yaw) * 4
 		local z = fromZ + dz * t - math.sin(yaw) * 4
 		seated(model, "RoutePost", Vector3.new(0.4, 3.2, 0.4), origin, x, z, "Metal", Color3.fromRGB(126, 132, 140))
-		make(model, "RouteCap", Vector3.new(0.8, 0.8, 0.8), origin * CFrame.new(x, 3.2, z), theme.path.key, Color3.fromRGB(246, 240, 224), {
+		seated(model, "RouteCap", Vector3.new(0.8, 0.8, 0.8), origin, x, z, theme.path.key, Color3.fromRGB(246, 240, 224), 0, {
 			canCollide = false,
+			lift = 3.2,
 		})
 	end
+end
+
+local function routeSegments(def)
+	local spawn = def.spawnLocal or { x = 0, z = 200 }
+	local gate = def.gate or { x = 0, z = 240 }
+	local landmarks = def.landmarks or {}
+	local out = { { spawn.x, spawn.z, gate.x, gate.z } }
+	for _, landmark in ipairs(landmarks) do
+		table.insert(out, { spawn.x, spawn.z, landmark.x, landmark.z })
+	end
+	for index = 1, #landmarks do
+		local a = landmarks[index]
+		local b = landmarks[index % #landmarks + 1]
+		table.insert(out, { a.x, a.z, b.x, b.z })
+	end
+	return out
 end
 
 local function buildRoutes(model, def, theme, origin)
@@ -480,6 +477,23 @@ end
 local function buildSpawnPad(model, def, theme, origin)
 	local spawn = def.spawnLocal or { x = 0, z = 200 }
 	local base = origin * CFrame.new(spawn.x, 0, spawn.z)
+
+	-- Paved apron and kerb around the pad.
+	DetailKit.paving(model, origin, {
+		width = 26,
+		depth = 26,
+		x = spawn.x,
+		z = spawn.z,
+		slabX = 4.4,
+		slabZ = 3.4,
+		joint = 0.25,
+		y = 0.12,
+		key = "Cobblestone",
+		colors = { theme.stone.color, shade(theme.stone.color, 0.08), shade(theme.stone.color, -0.08) },
+		seed = 61,
+		name = "SpawnPaving",
+	})
+	DetailKit.kerb(model, "SpawnKerb", origin, spawn.x, spawn.z + 13, 26, 0, { key = theme.stone.key, color = theme.ridge.dark, height = 0.7, width = 0.9 })
 	local pad = BuildKit.cylinder(model, "SpawnPad", Vector3.new(1.2, 17, 17), base * CFrame.new(0, 0.6, 0) * CFrame.Angles(0, 0, math.rad(90)), "Metal", {
 		reflectance = 0.2,
 	})
@@ -490,40 +504,123 @@ local function buildSpawnPad(model, def, theme, origin)
 	ring.Shape = Enum.PartType.Cylinder
 	ring.CFrame = base * CFrame.new(0, 1.24, 0) * CFrame.Angles(0, 0, math.rad(90))
 	ring.Size = Vector3.new(0.5, 9, 9)
+	DetailKit.shadow(model, "SpawnShadow", base * CFrame.new(0, 0, 0), Vector3.new(20, 1, 20))
 	for corner = 1, 4 do
 		local angle = corner * 1.5708 + 0.7854
 		seated(model, "PadStone", Vector3.new(3, 2.4, 3), origin, spawn.x + math.cos(angle) * 7, spawn.z + math.sin(angle) * 7, theme.ridge.key, theme.ridge.dark, angle)
+		seated(model, "PadCap", Vector3.new(3.4, 0.4, 3.4), origin, spawn.x + math.cos(angle) * 7, spawn.z + math.sin(angle) * 7, "Limestone", theme.ridge.dark, angle, {
+			lift = 2.4,
+		})
 	end
+
+	-- Four pillars frame the pad, with a warm lamp on each corner pair.
+	for corner = 1, 4 do
+		local angle = corner * 1.5708
+		local x = spawn.x + math.cos(angle) * 12
+		local z = spawn.z + math.sin(angle) * 12
+		DetailKit.pillar(model, "SpawnPillar", origin, x, z, 7, {
+			key = theme.ridge.key,
+			color = theme.ridge.dark,
+			width = 1.8,
+			lift = 0,
+		})
+		if corner % 2 == 1 then
+			DetailKit.lamp(model, "SpawnLamp", origin, x + math.cos(angle) * 1.6, z + math.sin(angle) * 1.6, 0, 5.4, {
+				lightColor = Color3.fromRGB(255, 214, 170),
+				brightness = 1.4,
+				range = 22,
+				material = theme.accent,
+				lensColor = def.palette.glow,
+			})
+		end
+	end
+
+	-- The arrival arch: the first thing the player sees, warm and lit.
+	DetailKit.arch(model, "SpawnArch", origin, spawn.x, spawn.z - 14, 12, 13, {
+		key = theme.ridge.key,
+		color = theme.ridge.dark,
+		depth = 2.8,
+		lanternMaterial = theme.accent,
+		lightColor = theme.rim,
+		brightness = 1.8,
+		range = 28,
+	})
+
 	-- Signboard on two posts, facing the pad from the north.
 	local signX = spawn.x + 9
 	local signZ = spawn.z + 3
 	seated(model, "SignPostA", Vector3.new(0.5, 7, 0.5), origin, signX - 2.6, signZ, "MetalDark", Color3.fromRGB(64, 68, 74))
 	seated(model, "SignPostB", Vector3.new(0.5, 7, 0.5), origin, signX + 2.6, signZ, "MetalDark", Color3.fromRGB(64, 68, 74))
+	seated(model, "SignPostCapA", Vector3.new(0.8, 0.3, 0.8), origin, signX - 2.6, signZ, "Limestone", theme.ridge.dark, 0, { lift = 7 })
+	seated(model, "SignPostCapB", Vector3.new(0.8, 0.3, 0.8), origin, signX + 2.6, signZ, "Limestone", theme.ridge.dark, 0, { lift = 7 })
 	local board = make(model, "SpawnSign", Vector3.new(7.4, 4.4, 0.5), origin * CFrame.new(signX, 6.4, signZ) * CFrame.Angles(0, math.rad(180), 0), "WoodPlanks", def.palette.dark)
 	BuildKit.signFace(board, Enum.NormalId.Front, string.upper(def.name) .. "\nSPAWN", { color = def.palette.glow })
-	BuildKit.light(board, def.palette.glow, 0.8, 14, false)
-	label(model, origin, "SpawnLabel", spawn.x, 8.6, spawn.z - 1, string.upper(def.name), "SPAWN", "landmark", 20)
+	DetailKit.frame(model, "SpawnSignFrame", origin * CFrame.new(signX, 4.2, signZ) * CFrame.Angles(0, math.rad(180), 0), 7.4, 4.4, 0.45, 0.8, "Timber")
+	seated(model, "SpawnSignCap", Vector3.new(8.6, 0.5, 1.4), origin, signX, signZ, "Slate", theme.ridge.dark, 0, { lift = 8.6 })
+
+	-- Two banners flank the way in.
+	DetailKit.banner(model, "SpawnBanner", origin, spawn.x - 7, spawn.z + 8, 0, 5, { color = def.palette.accent, height = 8, finialColor = theme.rim })
+	DetailKit.banner(model, "SpawnBannerB", origin, spawn.x + 7, spawn.z + 8, 0, 5, { color = def.palette.accent, height = 8, finialColor = theme.rim })
+
+	label(model, origin, "SpawnLabel", spawn.x, 9.6, spawn.z - 1, string.upper(def.name), "SPAWN", "landmark", 20)
 	return pad
 end
 
 local function buildReturnGate(model, def, theme, origin)
 	local gate = def.gate or { x = 0, z = 240 }
 	local base = origin * CFrame.new(gate.x, 0, gate.z)
+	DetailKit.paving(model, origin, {
+		width = 20,
+		depth = 12,
+		x = gate.x,
+		z = gate.z - 2,
+		slabX = 4.6,
+		slabZ = 3.2,
+		joint = 0.24,
+		y = 0.12,
+		key = "Cobblestone",
+		colors = { theme.path.color, shade(theme.path.color, -0.1), shade(theme.path.color, 0.06) },
+		seed = 71,
+		name = "GatePaving",
+	})
 	seated(model, "GateStep", Vector3.new(15, 1, 9), origin, gate.x, gate.z, theme.ridge.key, theme.ridge.dark)
-	seated(model, "GatePostA", Vector3.new(1.8, 13, 1.8), origin, gate.x - 6, gate.z, "Metal", Color3.fromRGB(126, 132, 140), 0, {
-		reflectance = 0.3,
-	})
-	seated(model, "GatePostB", Vector3.new(1.8, 13, 1.8), origin, gate.x + 6, gate.z, "Metal", Color3.fromRGB(126, 132, 140), 0, {
-		reflectance = 0.3,
-	})
-	make(model, "GateBrace", Vector3.new(15, 1, 1), base * CFrame.new(0, 13, 0), "MetalDark", Color3.fromRGB(74, 80, 88))
-	local beam = make(model, "GateBeam", Vector3.new(11, 1.4, 1.4), base * CFrame.new(0, 10.6, 0), theme.accent, def.palette.glow, {
+	DetailKit.shadow(model, "GateShadow", base, Vector3.new(18, 1, 14))
+
+	-- Two stone pillars with caps, a metal brace and the neon travel beam.
+	for side = -1, 1, 2 do
+		DetailKit.pillar(model, side < 0 and "GatePillarA" or "GatePillarB", origin, gate.x + side * 6.4, gate.z, 9.4, {
+			key = "Limestone",
+			color = theme.ridge.dark,
+			width = 2.2,
+		})
+	end
+	seated(model, "GateBrace", Vector3.new(14.4, 0.9, 1.2), origin, gate.x, gate.z, "MetalDark", Color3.fromRGB(74, 80, 88), 0, { lift = 9.6 })
+	local beam = make(model, "GateBeam", Vector3.new(11, 1.2, 1.2), origin * CFrame.new(gate.x, 11.4, gate.z), theme.accent, def.palette.glow, {
 		canCollide = false,
 	})
-	BuildKit.light(beam, def.palette.glow, 1.4, 22, false)
-	local board = make(model, "GateSign", Vector3.new(9, 3.4, 0.4), base * CFrame.new(0, 15.4, 0) * CFrame.Angles(0, math.rad(180), 0), "WoodPlanks", def.palette.dark)
+	beam.CanQuery = false
+	DetailKit.arch(model, "GateArch", origin, gate.x, gate.z - 4.5, 12, 15, {
+		key = "Limestone",
+		color = theme.ridge.dark,
+		depth = 2.6,
+		lanternMaterial = theme.accent,
+		lightColor = theme.rim,
+		brightness = 1.6,
+		range = 26,
+	})
+	local board = make(model, "GateSign", Vector3.new(9, 3.4, 0.4), origin * CFrame.new(gate.x, 17, gate.z - 4.5) * CFrame.Angles(0, math.rad(180), 0), "WoodPlanks", def.palette.dark)
 	BuildKit.signFace(board, Enum.NormalId.Front, "RETURN TO OUTPOST", { color = def.palette.glow })
-	label(model, origin, "GateLabel", gate.x, 17.6, gate.z, "RETURN GATE", "TRAVEL", "landmark", 24)
+	DetailKit.frame(model, "GateSignFrame", origin * CFrame.new(gate.x, 15.3, gate.z - 4.5) * CFrame.Angles(0, math.rad(180), 0), 9, 3.4, 0.4, 0.7, "MetalDark")
+	seated(model, "GateSignCap", Vector3.new(10.4, 0.5, 1.3), origin, gate.x, gate.z - 4.5, "Slate", theme.ridge.dark, 0, { lift = 18.7 })
+
+	-- Lantern brackets on the pillars.
+	for side = -1, 1, 2 do
+		local lamp = make(model, "GateLamp", Vector3.new(0.8, 0.8, 0.8), origin * CFrame.new(gate.x + side * 6.4, 12.8, gate.z - 1.1), theme.accent, def.palette.glow, {
+			canCollide = false,
+		})
+		lamp.CanQuery = false
+	end
+	label(model, origin, "GateLabel", gate.x, 19.6, gate.z, "RETURN GATE", "TRAVEL", "landmark", 24)
 	return beam
 end
 
@@ -535,6 +632,7 @@ local function buildLandmarks(model, def, theme, origin, result)
 		if landmark.kind == "maze" and gatePart then
 			result.shortcutGate = gatePart
 		end
+		DetailKit.shadow(model, "LandmarkShadow" .. index, base, Vector3.new((landmark.scale or 20) * 1.4, 1, (landmark.scale or 20) * 1.4))
 		local height = (landmark.kind == "maze") and 16 or math.min(18, 8 + (landmark.scale or 20) * 0.12)
 		label(model, origin, "LandmarkLabel" .. index, landmark.x, height, landmark.z, landmark.label or landmark.kind, "LANDMARK", "landmark", 22)
 	end
@@ -593,6 +691,206 @@ local function buildSiteGroups(model, def, theme, origin, sites)
 	end
 end
 
+-- ===== Clutter ============================================================
+-- Three to five kinds per region, at least 16 pieces, all off the route.
+local function segmentDistance(px, pz, x1, z1, x2, z2)
+	local dx, dz = x2 - x1, z2 - z1
+	local lengthSquared = dx * dx + dz * dz
+	local t = 0
+	if lengthSquared > 0 then
+		t = math.clamp(((px - x1) * dx + (pz - z1) * dz) / lengthSquared, 0, 1)
+	end
+	local cx, cz = x1 + dx * t, z1 + dz * t
+	return math.sqrt((px - cx) * (px - cx) + (pz - cz) * (pz - cz))
+end
+
+local function offRoute(segments, x, z, clearance)
+	for _, segment in ipairs(segments) do
+		if segmentDistance(x, z, segment[1], segment[2], segment[3], segment[4]) < clearance then
+			return false
+		end
+	end
+	return true
+end
+
+local function clutterSpots(def, random, count)
+	local half = math.max(120, def.size.X * 0.5 - 90)
+	local segments = routeSegments(def)
+	local spawn = def.spawnLocal or { x = 0, z = 200 }
+	local spots = {}
+	local attempts = 0
+	while #spots < count and attempts < count * 60 do
+		attempts = attempts + 1
+		local angle = random() * math.pi * 2
+		local radius = half * (0.3 + random() * 0.62)
+		local x, z = math.cos(angle) * radius, math.sin(angle) * radius
+		local ok = offRoute(segments, x, z, 18)
+		if ok then
+			for _, landmark in ipairs(def.landmarks or {}) do
+				local dx, dz = x - landmark.x, z - landmark.z
+				if dx * dx + dz * dz < 32 * 32 then
+					ok = false
+					break
+				end
+			end
+		end
+		if ok then
+			local dx, dz = x - spawn.x, z - spawn.z
+			if dx * dx + dz * dz < 48 * 48 then
+				ok = false
+			end
+		end
+		if ok then
+			table.insert(spots, { x = x, z = z })
+		end
+	end
+	return spots
+end
+
+-- One part of every piece is flagged as the piece root; every part carries the
+-- kind name so the art check can count the kinds in a region.
+local function tagNew(model, before, kind)
+	local first = true
+	for _, child in ipairs(model:GetChildren()) do
+		if not before[child] then
+			child:SetAttribute("ClutterKind", kind)
+			if first and child:IsA("BasePart") then
+				child:SetAttribute("ClutterPiece", true)
+				first = false
+			end
+		end
+	end
+end
+
+local function snapshot(model)
+	local set = {}
+	for _, child in ipairs(model:GetChildren()) do
+		set[child] = true
+	end
+	return set
+end
+
+local props = {}
+
+props.crates = function(model, base, x, z, seed, theme)
+	DetailKit.crateStack(model, base, x, z, 2.2, seed, { key = theme.prop.key, color = theme.prop.color })
+	DetailKit.rubble(model, "ClutterStone", base, x + 3.4, z + 2.2, seed + 5, { count = 2, radius = 3, key = theme.stone.key, color = theme.stone.color })
+end
+
+props.barrels = function(model, base, x, z, seed, theme)
+	local cframe = base * CFrame.new(x, 0, z)
+	DetailKit.barrel(model, cframe, 2.1, { key = "Wood", color = theme.prop.color })
+	DetailKit.barrel(model, cframe * CFrame.new(2.4, 0, 0.6), 1.8, { key = "Wood", color = shade(theme.prop.color, -0.08) })
+end
+
+props.rope = function(model, base, x, z, seed, theme)
+	local cframe = base * CFrame.new(x, 0, z)
+	DetailKit.rope(model, cframe, 1.6)
+	seated(model, "ClutterPost", Vector3.new(0.4, 3.4, 0.4), base, x + 1.8, z - 1.2, "Timber", theme.prop.color)
+	DetailKit.crate(model, cframe * CFrame.new(-2.6, 0, 0.8), 1.6, { key = "WoodPlanks", color = theme.prop.color })
+end
+
+props.rubble = function(model, base, x, z, seed, theme)
+	DetailKit.rubble(model, "ClutterRubble", base, x, z, seed, { count = 6, radius = 6, spread = 1.6, key = theme.stone.key, color = theme.stone.color })
+	seated(model, "ClutterSlab", Vector3.new(3.4, 0.6, 2.6), base, x + 2, z - 2.4, theme.stone.key, theme.stone.color, seed * 0.7)
+end
+
+props.tripod = function(model, base, x, z, seed, theme)
+	local cframe = base * CFrame.new(x, 0, z)
+	for leg = 1, 3 do
+		local angle = leg * 2.09
+		local post = make(model, "ClutterTripodLeg", Vector3.new(0.24, 5.6, 0.24), cframe * CFrame.new(math.cos(angle) * 1.2, 2.75, math.sin(angle) * 1.2) * CFrame.Angles(math.rad(math.sin(angle) * 11), 0, math.rad(math.cos(angle) * 11)), "Iron", theme.stone.color)
+		post.CanQuery = false
+	end
+	seated(model, "ClutterTripodHead", Vector3.new(1.3, 0.9, 1.3), base, x, z, "MetalDark", theme.stone.color, 0.4, { lift = 5.2 })
+	local lens = seated(model, "ClutterLens", Vector3.new(0.7, 0.4, 0.7), base, x, z, theme.accent, Color3.fromRGB(150, 226, 236), 0, { lift = 6.0, canCollide = false })
+	lens.CanQuery = false
+end
+
+props.iceStack = function(model, base, x, z, seed, theme)
+	local cframe = base * CFrame.new(x, 0, z)
+	seated(model, "ClutterIce", Vector3.new(3.2, 1.8, 2.6), base, x, z, "Ice", Color3.fromRGB(196, 226, 244), 0.3, { transparency = 0.15 })
+	seated(model, "ClutterIce", Vector3.new(2.6, 1.4, 2.2), base, x + 0.4, z + 0.2, "Ice", Color3.fromRGB(204, 232, 246), -0.4, { lift = 1.8, transparency = 0.15 })
+	seated(model, "ClutterIce", Vector3.new(2, 1.1, 1.8), base, x - 0.2, z, "Ice", Color3.fromRGB(214, 238, 250), 0.6, { lift = 3.2, transparency = 0.2 })
+	DetailKit.crate(model, cframe * CFrame.new(3.4, 0, 1.2), 1.9, { key = "WoodPlanks", color = theme.prop.color })
+end
+
+props.trellis = function(model, base, x, z, seed, theme)
+	local cframe = base * CFrame.new(x, 0, z)
+	for side = -1, 1, 2 do
+		seated(model, "ClutterTrellisPost", Vector3.new(0.4, 5, 0.4), base, x + side * 2.4, z, "Timber", theme.prop.color)
+	end
+	seated(model, "ClutterTrellisCross", Vector3.new(5.6, 0.35, 0.35), base, x, z, "Timber", theme.prop.color, 0, { lift = 4.6 })
+	for index = 1, 3 do
+		seated(model, "ClutterVine", Vector3.new(0.3, 3 + index * 0.4, 0.3), base, x - 1.6 + index * 1.4, z, "Grass", Color3.fromRGB(96, 140, 76), 0, { lift = 2.4, canCollide = false })
+	end
+	DetailKit.crate(model, cframe * CFrame.new(4.4, 0, 1.6), 1.8, { key = "WoodPlanks", color = theme.prop.color })
+end
+
+props.pipe = function(model, base, x, z, seed, theme)
+	local cframe = base * CFrame.new(x, 0, z)
+	for index = 1, 2 do
+		local pipe = BuildKit.cylinder(model, "ClutterPipe", Vector3.new(9, 1.4, 1.4), cframe * CFrame.new(0, 0.8 + (index - 1) * 1.5, (index - 1) * 1.8) * CFrame.Angles(math.rad(90), 0, math.rad(90)), "Iron", {
+			reflectance = 0.25,
+		})
+		pipe.Color = theme.prop.color
+	end
+	for _, offset in ipairs({ -3.2, 0, 3.2 }) do
+		local flange = BuildKit.cylinder(model, "ClutterFlange", Vector3.new(0.4, 1.8, 1.8), cframe * CFrame.new(offset, 0.8, 0) * CFrame.Angles(0, 0, math.rad(90)), "MetalDark", {
+			reflectance = 0.15,
+		})
+		flange.CanQuery = false
+	end
+	seated(model, "ClutterValve", Vector3.new(0.5, 0.5, 0.5), base, x + 4.6, z, "Copper", theme.prop.color, 0, { lift = 1.6 })
+end
+
+props.lamp = function(model, base, x, z, seed, theme)
+	DetailKit.lamp(model, "ClutterLamp", base, x, z, 0, 5, {
+		lightColor = theme.rim,
+		brightness = 0.9,
+		range = 16,
+		material = theme.accent,
+	})
+	DetailKit.crate(model, (base * CFrame.new(x, 0, z)) * CFrame.new(-2.4, 0, 1.2), 1.8, { key = theme.prop.key, color = theme.prop.color })
+end
+
+props.cairn = function(model, base, x, z, seed, theme)
+	local stack = { 3.2, 2.4, 1.6, 0.9 }
+	local y = 0
+	for index, width in ipairs(stack) do
+		local rock = seated(model, "ClutterCairn", Vector3.new(width, width * 0.6, width * 0.85), base, x + (index % 2) * 0.2, z - (index % 2) * 0.2, "Slate", theme.stone.color, seed + index, { lift = y })
+		rock.CanQuery = false
+		y = y + width * 0.6
+	end
+	local glow = seated(model, "ClutterGlow", Vector3.new(0.6, 0.6, 0.6), base, x, z, "Glass", Color3.fromRGB(210, 200, 255), 0, { lift = y + 0.2, canCollide = false })
+	glow.CanQuery = false
+end
+
+local CLUTTER = {
+	desert = { "crates", "barrels", "rope", "tripod", "rubble" },
+	frostline = { "crates", "barrels", "iceStack", "rope", "rubble" },
+	overgrown = { "crates", "barrels", "rope", "trellis", "rubble" },
+	voltic = { "crates", "barrels", "pipe", "rubble", "lamp" },
+	astral = { "crates", "barrels", "rope", "rubble", "cairn" },
+}
+
+local function buildClutter(model, def, theme, origin, random)
+	local kinds = CLUTTER[def.id]
+	if not kinds then
+		return
+	end
+	local spots = clutterSpots(def, random, 18)
+	for index, spot in ipairs(spots) do
+		local kind = kinds[(index - 1) % #kinds + 1]
+		local build = props[kind]
+		if build then
+			local before = snapshot(model)
+			build(model, origin, spot.x, spot.z, 1000 + index * 37, theme)
+			tagNew(model, before, kind)
+		end
+	end
+end
+
 -- ===== Ambient particles ==================================================
 local function ambient(model, def, origin)
 	local effects = {
@@ -633,6 +931,16 @@ local function ambient(model, def, origin)
 	end)
 end
 
+-- Every ground part carries the marker the art check counts, so the surface
+-- texture rule is proved, not assumed.
+local function markGround(model)
+	for _, child in ipairs(model:GetChildren()) do
+		if child:IsA("BasePart") and string.sub(child.Name, 1, 6) == "Ground" then
+			child:SetAttribute("GroundTexture", true)
+		end
+	end
+end
+
 -- ===== Entry point ========================================================
 function RegionArt.Build(model, def, sites)
 	local theme = THEMES[def.id]
@@ -650,8 +958,10 @@ function RegionArt.Build(model, def, sites)
 	buildSpawnPad(model, def, theme, origin)
 	result.gate = buildReturnGate(model, def, theme, origin)
 	buildLandmarks(model, def, theme, origin, result)
+	buildClutter(model, def, theme, origin, random)
 	ambient(model, def, origin)
 	buildSiteGroups(model, def, theme, origin, sites)
+	markGround(model)
 	return result
 end
 
